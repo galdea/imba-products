@@ -904,6 +904,6 @@ summary{min-height:44px}
     border-color: var(--blue);
     box-shadow: 0 0 18px #539eff44, inset 0 0 10px #80c1ff22;
   }
-  :root:not([data-still]) .integration-row li:hover img { transform: scale(1.13) }
+  :root:not([data-still]) .integrations:not([data-still]) .integration-row li:hover img { transform: scale(1.13) }
   [data-still] .integration-row :is(li,img) { transition: none; transform: none }
 }
