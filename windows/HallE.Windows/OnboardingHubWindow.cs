@@ -88,7 +88,9 @@ internal sealed class OnboardingHubWindow : Window
         WindowSizing.FitToWorkArea(this);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        Content = new ScrollViewer { Content = _rootPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var scroll = new ScrollViewer { Content = _rootPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        scroll.SetResourceReference(Control.BackgroundProperty, "BackgroundBrush");
+        Content = scroll;
         Closed += (_, _) => _client.Dispose();
         if (offlinePreview)
         {

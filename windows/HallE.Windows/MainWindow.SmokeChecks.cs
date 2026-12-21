@@ -167,11 +167,14 @@ public partial class MainWindow
             await RefreshMeetingsAsync(m1.Id);
             await RefreshAtlasBoardAsync();
 
-            // 1. Welcome Light & Dark (temporarily show overlay for clean synthetic capture)
+            // 1. Welcome Light & Dark (over clean Atlas Map)
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            AtlasMap.Kind = AtlasMapKind.Orbit;
             ThemeManager.Apply(app, AppTheme.GrafitoDark);
             OnboardingOverlay.Visibility = Visibility.Visible;
             await CaptureCurrentAsync("01-welcome-dark.png");
             ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            AtlasMap.Render();
             await CaptureCurrentAsync("01-welcome-light.png");
             OnboardingOverlay.Visibility = Visibility.Collapsed;
 

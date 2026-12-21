@@ -95,7 +95,9 @@ internal sealed class AccountWindow : Window
         email.ToolTip = T("Email address", "Correo electrónico");
         code.ToolTip = T("8-digit sign-in code", "Código de acceso de 8 dígitos");
         projectName.ToolTip = T("New project name", "Nombre del nuevo proyecto");
-        Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        scroll.SetResourceReference(Control.BackgroundProperty, "BackgroundBrush");
+        Content = scroll;
         Closed += (_, _) => client.Dispose();
         Activated += async (_, _) =>
         {

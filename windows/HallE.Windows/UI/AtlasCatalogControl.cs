@@ -48,9 +48,21 @@ public sealed class AtlasCatalogControl : Grid
         filterBar.Children.Add(_countLabel);
 
         var leftFilters = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _filterBox = new TextBox { Width = 220, Margin = new Thickness(0, 0, 10, 0), ToolTip = "Filter projects by name or area" };
+        var filterWrap = new Grid { Width = 220, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        _filterBox = new TextBox { Padding = new Thickness(26, 4, 8, 4), ToolTip = "Filter projects by name or area" };
         AutomationProperties.SetName(_filterBox, "Search projects");
-        _filterBox.TextChanged += (_, _) => { if (!_suppressFilterEvents) RenderRows(); };
+        var filterIcon = new TextBlock { Text = "⌕", FontSize = 12.5, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+        filterIcon.SetResourceReference(TextBlock.ForegroundProperty, "FaintTextBrush");
+        var filterHint = new TextBlock { Text = "Search projects", FontSize = 12.5, Margin = new Thickness(26, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+        filterHint.SetResourceReference(TextBlock.ForegroundProperty, "FaintTextBrush");
+        _filterBox.TextChanged += (_, _) =>
+        {
+            filterHint.Visibility = string.IsNullOrWhiteSpace(_filterBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            if (!_suppressFilterEvents) RenderRows();
+        };
+        filterWrap.Children.Add(_filterBox);
+        filterWrap.Children.Add(filterIcon);
+        filterWrap.Children.Add(filterHint);
 
         _areaCombo = new ComboBox { MinWidth = 140, Margin = new Thickness(0, 0, 12, 0) };
         AutomationProperties.SetName(_areaCombo, "Filter by area");
@@ -60,7 +72,7 @@ public sealed class AtlasCatalogControl : Grid
         _activeCheck.Checked += (_, _) => { if (!_suppressFilterEvents) RenderRows(); };
         _activeCheck.Unchecked += (_, _) => { if (!_suppressFilterEvents) RenderRows(); };
 
-        leftFilters.Children.Add(_filterBox);
+        leftFilters.Children.Add(filterWrap);
         leftFilters.Children.Add(_areaCombo);
         leftFilters.Children.Add(_activeCheck);
         filterBar.Children.Add(leftFilters);
