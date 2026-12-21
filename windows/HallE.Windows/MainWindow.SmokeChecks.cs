@@ -9,6 +9,24 @@ namespace HallE.Windows;
 
 public partial class MainWindow
 {
+    internal async Task VerifySmokeWelcomeAsync()
+    {
+        if (!_smokeMode || !OnboardingOverlay.IsVisible || _library.LoadSettings().OnboardingCompleted)
+            throw new InvalidOperationException("Fresh isolated storage must show the welcome screen.");
+        foreach (var button in new[] { OnboardingAccount, OnboardingContinue })
+        {
+            var center = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), this);
+            if (!button.IsVisible || !button.IsEnabled || button.ActualWidth <= 0 || button.ActualHeight <= 0
+                || InputHitTest(center) is not DependencyObject hit || (hit != button && !button.IsAncestorOf(hit)))
+                throw new InvalidOperationException($"Welcome action is unreachable: {button.Content}");
+        }
+        OnboardingContinue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for (var i = 0; i < 200 && OnboardingOverlay.IsVisible; i++) await Task.Delay(25);
+        if (OnboardingOverlay.IsVisible || !new LibraryStore(_library.RootPath).LoadSettings().OnboardingCompleted
+            || StartRecordingButton.IsEnabled || _library.ListMeetings().Count != 0)
+            throw new InvalidOperationException("Welcome did not persist a clean, idle local library.");
+    }
+
     // Exercise the real meeting view using synthetic data in smoke-test storage.
     // This never activates an audio device or a cloud transcription provider.
     internal async Task VerifySmokeMeetingRefreshAsync()

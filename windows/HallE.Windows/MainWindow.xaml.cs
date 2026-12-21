@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Threading;
 using HallE.Core;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     private static readonly ProviderOption[] ProviderOptions =
     [
         new(TranscriptionProvider.Local, "Windows local"),
+        new(TranscriptionProvider.ElevenLabs, "ElevenLabs · Imba account"),
         new(TranscriptionProvider.Deepgram, "Deepgram"),
         new(TranscriptionProvider.Speechmatics, "Speechmatics")
     ];
@@ -38,8 +40,33 @@ public partial class MainWindow : Window
     private List<ProjectRecord> _projects = [];
     private MeetingRecord? _selectedMeeting;
     private MeetingRecord? _recordingMeeting;
+    private AccountSession? _automaticOwner;
+
+    private AccountSession? SpeechSession()
+    {
+        var origin = typeof(AccountWindow).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "AccountOrigin").Value;
+        return origin == null ? null : new AccountSessionStore(_library.RootPath).Load(origin);
+    }
+
+    private async Task<TranscriptionResult> TranscribeDirectAsync(AccountSession owner, bool automatic,
+        string id, IProgress<string> progress, CancellationToken cancellation)
+    {
+        bool Authorized()
+        {
+            var active = SpeechSession();
+            return active?.Credentials.Token == owner.Credentials.Token &&
+                active.Credentials.UserId == owner.Credentials.UserId &&
+                (!automatic || (owner.AutomaticSpeech != null && active.AutomaticSpeech == owner.AutomaticSpeech));
+        }
+        using var client = new AccountClient(owner.Origin, timeout: TimeSpan.FromMinutes(4));
+        return await Task.Run(() => client.DirectTranscription(owner.Credentials, _library.GetAudioPath(id),
+            Authorized, progress, cancellation), cancellation);
+    }
     private CancellationTokenSource? _transcriptionCts;
     private Task? _transcriptionTask;
+    private string? _transcribingId;
     private bool _loadingMeeting;
     private bool _loadingCaptureMode;
     private bool _notesDirty;
@@ -112,12 +139,20 @@ public partial class MainWindow : Window
                 MicrophoneComboBox.SelectedIndex = 0;
                 _microphonesAvailable = false;
                 StartRecordingButton.IsEnabled = false;
-                OnboardingOverlay.Visibility = Visibility.Collapsed;
             }
             else
-            {
                 await LoadMicrophonesAsync();
-                OnboardingOverlay.Visibility = settings.OnboardingCompleted ? Visibility.Collapsed : Visibility.Visible;
+
+            OnboardingOverlay.Visibility = settings.OnboardingCompleted ? Visibility.Collapsed : Visibility.Visible;
+            if (!_smokeMode)
+            {
+                if (!settings.OnboardingCompleted)
+                    _ = Dispatcher.InvokeAsync(() =>
+                    {
+                        if (OnboardingOverlay.IsVisible && IsActive) OnboardingContinue.Focus();
+                    }, System.Windows.Threading.DispatcherPriority.Input);
+                if (string.Equals(Environment.GetEnvironmentVariable("HALLE_OPEN_ONBOARDING_HUB"), "1", StringComparison.Ordinal))
+                    _ = Dispatcher.BeginInvoke(() => OnboardingHubButton_Click(this, new RoutedEventArgs()));
             }
 
             await RefreshMeetingsAsync();
@@ -310,7 +345,7 @@ public partial class MainWindow : Window
         var audioExists = File.Exists(_library.GetAudioPath(meeting.Id));
         var busy = meeting.Status is "recording" or "transcribing";
         PlayPauseButton.IsEnabled = audioExists && !busy;
-        DeleteAudioButton.IsEnabled = audioExists && !busy;
+        DeleteAudioButton.IsEnabled = audioExists && !busy && _transcribingId != meeting.Id;
         TranscribeButton.Content = meeting.Status == "transcription-error" ? "Retry transcription" : "Transcribe";
         TranscribeButton.IsEnabled = audioExists && !busy && _transcriptionTask is null && _recordingMeeting is null;
 
@@ -466,7 +501,7 @@ public partial class MainWindow : Window
 
     private async Task StartRecordingAsync()
     {
-        if (_smokeMode || _recordingStarting || _transcriptionStarting)
+        if (_smokeMode || _recordingStarting || _transcriptionStarting || _stopRecordingTask != null)
             return;
 
         if (_recordingMeeting is not null || _recorder.HasActiveSession)
@@ -506,6 +541,13 @@ public partial class MainWindow : Window
             await Task.Run(() => _library.SaveMeeting(recordingMetadata));
             meeting = recordingMetadata;
 
+            // Consent must predate capture. A later sign-in cannot adopt an earlier recording.
+            _automaticOwner = null;
+            try
+            {
+                if (SpeechSession() is { AutomaticSpeech: not null } authorized) _automaticOwner = authorized;
+            }
+            catch (Exception) { Trace.TraceWarning("Automatic speech disabled: account could not be read."); }
             await _recorder.StartAsync(_library.GetAudioPath(meeting.Id), captureMode, microphone.Id);
 
             _recordingMeeting = meeting;
@@ -598,6 +640,7 @@ public partial class MainWindow : Window
             return;
 
         StopRecordingButton.IsEnabled = false;
+        PauseRecordingButton.IsEnabled = false;
         HideSilenceNotice();
         RecordingStateTextBlock.Text = "Stopping safely…";
         ShowStatus("Stopping recording and closing the audio file…");
@@ -675,7 +718,15 @@ public partial class MainWindow : Window
             ShowStatus("Recording saved locally.");
         }
 
+        var owner = _automaticOwner;
+        _automaticOwner = null;
         await RefreshMeetingsAsync(stoppedMeetingId);
+        if (owner != null && stoppedMeetingId != null && !_closeInProgress && !_resourcesDisposed &&
+            result.DurationSeconds > 0 && string.IsNullOrWhiteSpace(result.Warning))
+        {
+            SetSelectedProvider(TranscriptionProvider.ElevenLabs);
+            await StartTranscriptionAsync(stoppedMeetingId, TranscriptionProvider.ElevenLabs, owner);
+        }
     }
 
     private void SetRecordingComposerEnabled(bool enabled)
@@ -701,6 +752,10 @@ public partial class MainWindow : Window
         var captureActive = _recordingMeeting is not null || _recorder.HasActiveSession;
         StartRecordingButton.Visibility = captureActive ? Visibility.Collapsed : Visibility.Visible;
         StopRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
+        PauseRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
+        PauseRecordingButton.IsEnabled = _recordingMeeting is not null && _recorder.HasActiveSession && _stopRecordingTask is null;
+        PauseRecordingButton.Content = _recorder.IsPaused ? "Resume" : "Pause";
+        AutomationProperties.SetName(PauseRecordingButton, _recorder.IsPaused ? "Resume recording" : "Pause recording");
         RecordingTimerTextBlock.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
         RecordingLevelPanel.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
         if (!captureActive)
@@ -710,7 +765,7 @@ public partial class MainWindow : Window
     private void RecordingTimer_Tick(object? sender, EventArgs e)
     {
         RecordingTimerTextBlock.Text = FormatClock(_recordingStopwatch.Elapsed);
-        if (_recordingMeeting is null || _stopRecordingTask is not null || _silenceReminderOpen || _silenceReminderWaitingForAudio || DateTime.UtcNow - _lastMeaningfulAudioUtc < TimeSpan.FromSeconds(20))
+        if (_recorder.IsPaused || _recordingMeeting is null || _stopRecordingTask is not null || _silenceReminderOpen || _silenceReminderWaitingForAudio || DateTime.UtcNow - _lastMeaningfulAudioUtc < TimeSpan.FromSeconds(20))
             return;
 
         // A banner, not a dialog: being muted in a call is normal, so this never
@@ -718,6 +773,31 @@ public partial class MainWindow : Window
         _silenceReminderOpen = true;
         SilenceNoticeTextBlock.Text = "No microphone activity for 20 seconds. Still in the meeting? Recording continues.";
         SilenceNoticeBorder.Visibility = Visibility.Visible;
+    }
+
+    private void PauseRecordingButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recordingMeeting is null || _stopRecordingTask is not null || !_recorder.HasActiveSession) return;
+        var pause = !_recorder.IsPaused;
+        _recorder.SetPaused(pause);
+        if (_recorder.IsPaused != pause) return;
+        if (pause)
+        {
+            _recordingStopwatch.Stop();
+            RecordingLevelProgressBar.Value = 0;
+            RecordingStateTextBlock.Text = "Recording paused";
+            ShowStatus("Paused. Resume to continue this recording or stop to save it.");
+        }
+        else
+        {
+            _recordingStopwatch.Start();
+            _lastMeaningfulAudioUtc = DateTime.UtcNow;
+            RecordingStateTextBlock.Text = _recordingMeeting.CaptureMode == CaptureMode.MicrophoneAndSystem
+                ? "Recording microphone + computer audio" : "Recording microphone";
+            ShowStatus("Recording resumed.");
+        }
+        HideSilenceNotice();
+        UpdateRecordingChrome();
     }
 
     private void HideSilenceNotice()
@@ -738,6 +818,7 @@ public partial class MainWindow : Window
         var normalized = level <= 1f ? level * 100f : level;
         _ = Dispatcher.BeginInvoke(() =>
         {
+            if (_recorder.IsPaused) return;
             RecordingLevelProgressBar.Value = Math.Clamp(normalized, 0f, 100f);
             if (normalized >= 1.5f)
             {
@@ -912,7 +993,14 @@ public partial class MainWindow : Window
 
     private async void TranscribeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedMeeting is null || _transcriptionStarting || _recordingStarting || _transcriptionTask is { IsCompleted: false })
+        if (_selectedMeeting == null || _stopRecordingTask != null) return;
+        var provider = (TranscriptionProviderComboBox.SelectedItem as ProviderOption)?.Provider ?? TranscriptionProvider.Local;
+        await StartTranscriptionAsync(_selectedMeeting.Id, provider, null);
+    }
+
+    private async Task StartTranscriptionAsync(string meetingId, TranscriptionProvider provider, AccountSession? automaticOwner)
+    {
+        if (_transcriptionStarting || _recordingStarting || _transcriptionTask is { IsCompleted: false })
             return;
 
         if (_recordingMeeting is not null || _recorder.HasActiveSession)
@@ -921,7 +1009,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        var meetingId = _selectedMeeting.Id;
         var audioPath = _library.GetAudioPath(meetingId);
         if (!File.Exists(audioPath))
         {
@@ -929,8 +1016,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var provider = (TranscriptionProviderComboBox.SelectedItem as ProviderOption)?.Provider ?? TranscriptionProvider.Local;
         _transcriptionStarting = true;
+        _transcribingId = meetingId;
         SetTranscriptionUi(running: true);
         try
         {
@@ -940,13 +1027,24 @@ public partial class MainWindow : Window
             var settings = await Task.Run(_library.LoadSettings);
             settings = settings with { Provider = provider };
 
-            if (!CanUseProvider(provider, settings, out var providerIssue))
+            AccountSession? owner = automaticOwner;
+            if (provider == TranscriptionProvider.ElevenLabs)
+            {
+                if (owner == null)
+                {
+                    owner = SpeechSession() ?? throw new InvalidOperationException("Sign in under Account to use ElevenLabs.");
+                    if (MessageBox.Show(this, "Send this recording through Imba to ElevenLabs, with Speechmatics (US) as fallback? Each 12-minute part uses quota. A retry can charge again and replace the local transcript.",
+                        "Transcribe with ElevenLabs", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                }
+                else if (!string.IsNullOrEmpty(_library.GetTranscript(meetingId))) return;
+            }
+            else if (!CanUseProvider(provider, settings, out var providerIssue))
             {
                 MessageBox.Show(this, providerIssue, "Transcription setup required", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            await Task.Run(() => _library.SaveSettings(settings));
+            if (provider != TranscriptionProvider.ElevenLabs) await Task.Run(() => _library.SaveSettings(settings));
             await Task.Run(() => _library.UpdateMeeting(meetingId, fresh => fresh with { Status = "transcribing", TranscriptionError = null }));
             var fresh = await Task.Run(() => _library.GetMeeting(meetingId));
 
@@ -958,7 +1056,7 @@ public partial class MainWindow : Window
             });
 
             SetTranscriptionUi(running: true);
-            _transcriptionTask = RunTranscriptionAsync(fresh, settings, progress, _transcriptionCts.Token);
+            _transcriptionTask = RunTranscriptionAsync(fresh, settings, progress, _transcriptionCts.Token, owner, automaticOwner != null);
             _transcriptionStarting = false;
             await _transcriptionTask;
         }
@@ -970,6 +1068,7 @@ public partial class MainWindow : Window
         {
             _transcriptionStarting = false;
             _transcriptionTask = null;
+            _transcribingId = null;
             _transcriptionCts?.Dispose();
             _transcriptionCts = null;
             SetTranscriptionUi(running: false);
@@ -985,11 +1084,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task RunTranscriptionAsync(MeetingRecord meeting, AppSettings settings, IProgress<string> progress, CancellationToken cancellationToken)
+    private async Task RunTranscriptionAsync(MeetingRecord meeting, AppSettings settings, IProgress<string> progress, CancellationToken cancellationToken, AccountSession? owner, bool automatic)
     {
         try
         {
-            var result = await _transcriptionService.TranscribeAsync(meeting, settings, progress, cancellationToken);
+            var result = owner == null
+                ? await _transcriptionService.TranscribeAsync(meeting, settings, progress, cancellationToken)
+                : await TranscribeDirectAsync(owner, automatic, meeting.Id, progress, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             await Task.Run(() => _library.SaveTranscript(meeting.Id, result.Text));
 
             // Merge status with the latest metadata under the store lock.
@@ -1091,6 +1193,7 @@ public partial class MainWindow : Window
     private void SetTranscriptionUi(bool running)
     {
         TranscribeButton.IsEnabled = !running && _selectedMeeting is not null && _recordingMeeting is null && File.Exists(_library.GetAudioPath(_selectedMeeting.Id));
+        if (running && _selectedMeeting?.Id == _transcribingId) DeleteAudioButton.IsEnabled = false;
         TranscribeButton.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
         CancelTranscriptionButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         CancelTranscriptionButton.IsEnabled = running;
@@ -1107,7 +1210,7 @@ public partial class MainWindow : Window
             return;
 
         var meetingId = _selectedMeeting.Id;
-        if (_recordingMeeting?.Id == meetingId || _selectedMeeting.Status is "recording" or "transcribing")
+        if (_transcribingId == meetingId || _recordingMeeting?.Id == meetingId || _selectedMeeting.Status is "recording" or "transcribing")
         {
             MessageBox.Show(this, "Stop the active recording or transcription before deleting audio.", "Imba Context", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -1208,6 +1311,12 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Could not open account", ex); }
     }
 
+    private void OnboardingHubButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { new OnboardingHubWindow(_library) { Owner = this }.ShowDialog(); }
+        catch (Exception ex) { ShowError("Could not open onboarding hub", ex); }
+    }
+
     private async Task<bool> JoinAndRecordAccountMeetingAsync(AccountMeeting meeting)
     {
         if (!Uri.TryCreate(meeting.MeetingUrl, UriKind.Absolute, out var meetingUri)
@@ -1234,6 +1343,7 @@ public partial class MainWindow : Window
         }
         catch
         {
+            _automaticOwner = null; // A failed meeting launch should not consume quota.
             await StopRecordingAsync();
             throw;
         }
@@ -1244,9 +1354,11 @@ public partial class MainWindow : Window
         await OpenSettingsAsync();
     }
 
-    private async void OnboardingSettingsButton_Click(object sender, RoutedEventArgs e)
+    private void OnboardingAccountButton_Click(object sender, RoutedEventArgs e)
     {
-        await OpenSettingsAsync();
+        // Joining a meeting must not start recording behind the welcome screen.
+        try { new AccountWindow(_library) { Owner = this }.ShowDialog(); }
+        catch (Exception ex) { ShowError("Could not open account", ex); }
     }
 
     private async Task OpenSettingsAsync()
@@ -1271,8 +1383,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            var settings = await Task.Run(_library.LoadSettings);
-            await Task.Run(() => _library.SaveSettings(settings with { OnboardingCompleted = true }));
+            OnboardingOverlay.IsEnabled = false;
+            await Task.Run(_library.CompleteOnboarding);
             OnboardingOverlay.Visibility = Visibility.Collapsed;
             if (_microphonesAvailable)
                 ShowStatus("Imba Context is ready. Nothing records until you start a recording.");
@@ -1282,6 +1394,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ShowError("Could not save onboarding preferences", ex);
+        }
+        finally
+        {
+            OnboardingOverlay.IsEnabled = true;
         }
     }
 
@@ -1398,6 +1514,7 @@ public partial class MainWindow : Window
 
     private static string ProviderName(TranscriptionProvider provider) => provider switch
     {
+        TranscriptionProvider.ElevenLabs => "ElevenLabs",
         TranscriptionProvider.Deepgram => "Deepgram",
         TranscriptionProvider.Speechmatics => "Speechmatics",
         _ => "Windows local speech"

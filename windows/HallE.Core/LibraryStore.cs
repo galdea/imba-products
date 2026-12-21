@@ -184,6 +184,16 @@ public sealed class LibraryStore
         }
     }
 
+    public void CompleteOnboarding()
+    {
+        lock (gate)
+        {
+            var settings = LoadSettings();
+            if (!settings.OnboardingCompleted)
+                SaveSettings(settings with { OnboardingCompleted = true });
+        }
+    }
+
     public void SaveSettings(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

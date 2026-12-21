@@ -1,7 +1,7 @@
 namespace HallE.Core;
 
 public enum CaptureMode { Microphone, MicrophoneAndSystem }
-public enum TranscriptionProvider { Local, Deepgram, Speechmatics }
+public enum TranscriptionProvider { Local, Deepgram, Speechmatics, ElevenLabs }
 
 public sealed record ProjectRecord(string Id, string Name);
 

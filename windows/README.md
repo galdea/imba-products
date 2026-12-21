@@ -1,23 +1,27 @@
-# Imba-Context for Windows — preview 0.1.2
+# Imba-Context for Windows — preview 0.1.4
 
 An initial native Windows edition for **Windows 11 on Intel/AMD x64 computers**. The installer includes the .NET runtime: no developer tools, terminal commands, or administrator password are needed for a normal per-user installation. Windows on ARM is not supported by this installer.
 
-## Private pilot 0.1.2
+## Private pilot 0.1.3
 
-Use the verified installer or portable ZIP provided by the administrator. The older public release below does not include account access. Open **Account**, choose **Open Google sign-in**, use the invited address and enter the eight-digit confirmation code. Review the invitation and confirm only if you recognize the project. Select the shared project to see its shared meetings. A local meeting and its transcript are copied to the account only when you choose to do so. Audio stays local unless you separately choose a cloud transcription provider.
+See [Windows pilot instructions](PILOT.md) for the unsigned portable test build and its isolated checks. The optional Mac helper `share-pilot.command` runs alongside the pilot ZIP and its SHA-256 file. Use a trusted private Wi-Fi network. The link expires after one completed transfer or 15 minutes. Verify the hash directly against the Mac before extraction.
 
-## Previous public preview
+Eligible signed-in users can opt into automatic ElevenLabs Scribe v2 in Account. Each normal Stop sends the new recording through Imba in mono WAV parts of up to 12 minutes. Closing during recording, a failed meeting launch or a capture warning skips automatic submission. The default is off. Manual submission from the meeting requires confirmation, including retries. Text stays local until explicitly copied. Each submitted part can consume quota. The pilot admits separate [private transcription accounts](../docs/piloto-transcripcion.md). New consent covers Speechmatics US fallback if ElevenLabs declines the request.
 
-Download **Hall-e-0.1.1-windows-x64-setup.exe** from the [Windows release](https://github.com/galdea/Hall-e/releases/tag/win-v0.1.1). Open the file, choose Install, then launch Imba-Context from the Start menu or desktop shortcut. Use the same installer to update. Windows Settings → Apps → Installed apps can uninstall Imba-Context; your meeting library is retained.
+## Public Windows preview 0.1.4
 
-This preview is **not Authenticode-signed**. If Microsoft Defender SmartScreen displays “Windows protected your PC”, first check that the file came from the Imba-Context release above, then choose **More info → Run anyway**, if Windows offers that option. Do not disable antivirus, SmartScreen, or Smart App Control. Smart App Control, S mode, or organizational policy can block unsigned software without an individual override; this preview cannot guarantee installation on those computers. Ask your IT administrator on a managed computer.
+Choose **Windows** on the [Imba Context page](https://imba-products.pages.dev/context/) to download **Imba-Context-0.1.4-windows-x64-setup.exe**. Check the [release and checksum](https://github.com/galdea/Imba-Context/releases/tag/win-v0.1.4). This preview is unsigned. If Windows blocks the installer, stop and keep Windows security protections enabled.
+
+Open the installer, choose Install and launch Imba Context from Start. Continue to the library for local use. To sign in, open **Account**, choose **Open Google sign-in**, use your own authorized address and enter the eight-digit code from your browser. You can also choose **Open Account** directly on the welcome screen. On Android, sign in separately with the same account. Only meetings saved to your account are available across devices. Sharing a network does not grant access to anyone else's library.
+
+Uninstall through Windows Settings → Apps → Installed apps. Your local meeting library is retained.
 
 The portable ZIP is an alternative: extract the whole folder first, then open Imba-Context.exe. Keep its neighboring files together. It uses the same local meeting library as the installed app.
 
 ## First meeting
 
-1. Choose a microphone and meeting title. Microphone-only is the default.
-2. For calls, explicitly enable computer audio. This records **all sound playing through the Windows output device**, not just one selected meeting app. Tell participants before recording.
+1. Choose a microphone and meeting title. Select **Microphone only** to exclude sound from other applications. A fresh profile defaults to microphone and all computer audio.
+2. For calls, review the computer audio setting before starting. This records **all sound playing through the Windows output device**, not just one selected meeting app. Tell participants before recording.
 3. Start recording, write notes, then stop. Notes save automatically. Choose a transcription provider and Transcribe when you are ready.
 
 Offline transcription uses an installed **Windows SAPI recognizer for the chosen offline language**. Availability varies by Windows installation; if no compatible recognizer is present, Imba-Context explains that limitation and never silently sends audio to a cloud provider. Optional Deepgram/Speechmatics detect Spanish and English automatically, including changes within a meeting. They use your own paid provider account, a validated API key, and separate consent. Speechmatics also requires a processing region and confirmation that account-level model training is disabled. Its submitted jobs can be resumed without another upload.

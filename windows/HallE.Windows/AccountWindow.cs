@@ -26,6 +26,7 @@ internal sealed class AccountWindow : Window
     private readonly StackPanel calendarSyncSection = new() { Margin = new Thickness(0, 12, 0, 4), Visibility = Visibility.Collapsed };
     private readonly StackPanel sharedProjectsSection = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock calendarSyncStatus = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly CheckBox automaticSpeech = new() { Margin = new Thickness(0, 10, 0, 4) };
     private readonly TextBox email = new();
     private readonly TextBox code = new() { MaxLength = 8 };
     private readonly ComboBox projects = new() { MinWidth = 220 };
@@ -37,8 +38,18 @@ internal sealed class AccountWindow : Window
     private readonly ComboBox sharedMeetings = new() { MinWidth = 300 };
     private readonly ComboBox local = new() { MinWidth = 300, DisplayMemberPath = "Title" };
     private readonly TextBox transcript = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 180, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBlock transcriptQuality = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox transcriptSearch = new() { MinWidth = 300 };
+    private AccountMeeting[] allAccountMeetings = [];
     private readonly TextBox projectName = new();
     private readonly Func<AccountMeeting, Task<bool>>? joinAndRecord;
+    private bool directAvailable;
+    private TextBlock? automaticSpeechNote;
+    private void UpdateSpeechVisibility()
+    {
+        automaticSpeech.Visibility = directAvailable || automaticSpeech.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (automaticSpeechNote != null) automaticSpeechNote.Visibility = automaticSpeech.Visibility;
+    }
     private bool calendarSyncAvailable;
     private bool sharedProjectsAvailable;
     private bool calendarSyncBrowserPendingReturn;
@@ -50,13 +61,34 @@ internal sealed class AccountWindow : Window
         origin = typeof(AccountWindow).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AccountOrigin")?.Value ?? "";
         client = new AccountClient(origin);
         store = new AccountSessionStore(library.RootPath);
-        session = store.Load(origin)?.Credentials;
+        var saved = store.Load(origin);
+        session = saved?.Credentials;
+        automaticSpeech.IsChecked = saved?.AutomaticSpeech != null;
+        automaticSpeech.IsEnabled = automaticSpeech.IsChecked == true;
+        automaticSpeech.Content = T("Automatically transcribe new recordings with ElevenLabs", "Transcribir nuevas grabaciones automáticamente con ElevenLabs");
+        automaticSpeech.Click += (_, _) =>
+        {
+            try
+            {
+                var current = store.Load(origin);
+                if (current == null || current.Credentials.Token != session?.Token) throw new InvalidOperationException();
+                store.Save(current with { AutomaticSpeech = automaticSpeech.IsChecked == true ? Guid.NewGuid() : null });
+                UpdateSpeechVisibility();
+                automaticSpeech.IsEnabled = directAvailable || automaticSpeech.IsChecked == true;
+            }
+            catch
+            {
+                automaticSpeech.IsChecked = automaticSpeech.IsChecked != true;
+                status.Text = T("Could not save the change. Check your account.", "No se pudo guardar el cambio. Revisa tu cuenta.");
+            }
+        };
         // Code-built windows do not pick up the implicit Window style: set it so the
         // account view gets the current Grafito / High Contrast palette.
         if (TryFindResource(typeof(Window)) is Style windowStyle) Style = windowStyle;
         Title = T("Imba Context account", "Cuenta de Imba Context"); Width = 740; Height = 800; MinWidth = 540; MinHeight = 480;
         WindowSizing.FitToWorkArea(this);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        AutomationProperties.SetName(transcriptSearch, T("Search meetings, projects and transcripts", "Buscar reuniones, proyectos y transcripciones"));
         AutomationProperties.SetName(email, T("Email address", "Correo electrónico"));
         AutomationProperties.SetName(code, T("8-digit sign-in code", "Código de acceso de 8 dígitos"));
         AutomationProperties.SetName(projectName, T("New project name", "Nombre del nuevo proyecto"));
@@ -73,6 +105,7 @@ internal sealed class AccountWindow : Window
         };
         foreach (var selector in new ComboBox[] { projects, meetings, upcomingMeetings, recordings, invitations, sharedProjects, sharedMeetings, local })
             selector.SelectionChanged += (_, _) => UpdateActionStates();
+        recordings.SelectionChanged += (_, _) => { transcript.Clear(); transcriptQuality.Text = ""; };
         foreach (var field in new[] { email, code, projectName })
             field.TextChanged += (_, _) => UpdateActionStates();
         Render();
@@ -80,11 +113,12 @@ internal sealed class AccountWindow : Window
     }
     private void Label(string text) => Label(panel, text);
     private void Label(Panel parent, string text) => parent.Children.Add(new TextBlock { Text = text, Margin = new Thickness(0, 12, 0, 4), FontWeight = FontWeights.SemiBold });
-    private void MutedNote(string text)
+    private TextBlock MutedNote(string text)
     {
         var note = new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         note.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
         panel.Children.Add(note);
+        return note;
     }
     // Buttons are secondary by default; only the contextual main action of each
     // view is filled. canRun disables an action until its selection or input is valid
@@ -103,12 +137,23 @@ internal sealed class AccountWindow : Window
     {
         foreach (var (button, canRun) in actionStates) button.IsEnabled = canRun();
     }
+    private void ClearMeetingResults()
+    {
+        allAccountMeetings = [];
+        transcriptSearch.Clear();
+        transcript.Clear();
+        transcriptQuality.Text = "";
+        meetings.ItemsSource = null;
+        upcomingMeetings.ItemsSource = null;
+        recordings.ItemsSource = null;
+    }
+
     private async Task Run(Func<Task> action)
     {
         panel.IsEnabled = false;
         try { await action(); }
         catch (AccountHttpException ex) when (ex.Status == 401 && session != null)
-        { store.Clear(); session = null; transcript.Clear(); projects.ItemsSource = null; meetings.ItemsSource = null; upcomingMeetings.ItemsSource = null; recordings.ItemsSource = null; invitations.ItemsSource = null; sharedProjects.ItemsSource = null; sharedMeetings.ItemsSource = null; methods = null; Render(); status.Text = T("Your account session expired. Sign in again.", "Tu sesión expiró. Vuelve a iniciar sesión."); }
+        { store.Clear(); session = null; ClearMeetingResults(); projectName.Clear(); projects.ItemsSource = null; invitations.ItemsSource = null; sharedProjects.ItemsSource = null; sharedMeetings.ItemsSource = null; methods = null; Render(); status.Text = T("Your account session expired. Sign in again.", "Tu sesión expiró. Vuelve a iniciar sesión."); }
         catch (AccountHttpException ex) when (session == null && ex.Status is 403 or 409 or 410)
         { pollToken = challengeId = null; status.Text = ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
@@ -116,6 +161,43 @@ internal sealed class AccountWindow : Window
         catch (Exception ex) { status.Text = ex.Message; }
         finally { panel.IsEnabled = true; }
     }
+    private async Task ReviewChat()
+    {
+        if (session is not { } owner || !sharedProjectsAvailable ||
+            projects.SelectedItem is not AccountProject target) return;
+        var label = target.Name ?? target.Id;
+        var window = new Window { Owner = this, Title = "WhatsApp · " + label,
+            Width = 530, Height = 370, MinWidth = 400, MinHeight = 310, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12),
+            Text = T($"Paste only the excerpt you want to share. Members of {label} will see it as an unverified proposal.",
+                     $"Pega solo el fragmento que quieras compartir. Los miembros de {label} lo verán como una propuesta sin verificar.") };
+        DockPanel.SetDock(info, Dock.Top);
+        root.Children.Add(info);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0) };
+        DockPanel.SetDock(row, Dock.Bottom);
+        root.Children.Add(row);
+        var editor = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        AutomationProperties.SetName(editor, T("Review WhatsApp excerpt", "Revisar texto de WhatsApp"));
+        root.Children.Add(editor);
+        var cancel = new Button { IsCancel = true, Content = T("Cancel", "Cancelar"), Margin = new Thickness(0, 0, 10, 0) };
+        var share = new Button { Content = T("Share with project", "Compartir con el proyecto"), IsEnabled = false };
+        editor.TextChanged += (_, _) => {
+            share.IsEnabled = editor.Text.Trim().Length is > 0 and <= 16000;
+            share.Content = editor.Text.Trim().Length > 16000 ? T("Shorten to 16,000 characters", "Reduce a 16.000 caracteres")
+                : T("Share with project", "Compartir con el proyecto");
+        };
+        share.Click += (_, _) => window.DialogResult = true;
+        row.Children.Add(cancel);
+        row.Children.Add(share);
+        window.Content = root;
+        window.Loaded += (_, _) => editor.Focus();
+        if (window.ShowDialog() != true || session != owner || !ReferenceEquals(projects.SelectedItem, target) || !sharedProjectsAvailable) return;
+        await client.ShareWhatsAppExcerpt(owner.Token, target, editor.Text, Guid.NewGuid(), confirmed: true);
+        status.Text = T("Excerpt shared with ", "Fragmento compartido con ") + label;
+    }
+
     private void Render()
     {
         actionStates.Clear();
@@ -129,6 +211,9 @@ internal sealed class AccountWindow : Window
         panel.Children.Add(status);
         if (session == null)
         {
+            directAvailable = false;
+            automaticSpeech.IsChecked = false;
+            automaticSpeech.IsEnabled = false;
             if (methods == null) { Label(T("Checking sign-in options…", "Revisando opciones de inicio de sesión…")); Button(T("Retry", "Reintentar"), async () => { methods = await client.Methods(); Render(); }); return; }
             if (methods.Google) { Label(T("Sign in with Google", "Iniciar sesión con Google"));
             Button(T("Open Google sign-in", "Abrir inicio de sesión de Google"), async () => { var result = await client.StartBrowser(); pollToken = result.PollToken; challengeId = null; Process.Start(new ProcessStartInfo(result.Url) { UseShellExecute = true }); status.Text = T("Finish signing in in your browser, then enter the 8-digit code shown there.", "Termina de iniciar sesión en el navegador y luego escribe el código de 8 dígitos que aparece allí."); }); }
@@ -151,6 +236,10 @@ internal sealed class AccountWindow : Window
         }
         Label(session.Email == null ? T("Signed in", "Sesión iniciada") : T("Signed in as ", "Sesión iniciada como ") + session.Email);
         Button(T("Refresh account library", "Actualizar biblioteca de la cuenta"), Refresh);
+        panel.Children.Add(automaticSpeech);
+        automaticSpeechNote = MutedNote(T("After Stop, Imba sends the recorded audio, including any computer sound, to ElevenLabs over the internet. If declined, Imba may send it to Speechmatics (US). Each 12-minute part uses quota. Text stays on this PC until you copy it.",
+            "Al detener, Imba envía el audio grabado, incluido el sonido del equipo, a ElevenLabs por internet. Si lo rechaza, Imba puede enviarlo a Speechmatics (EE. UU.). Cada tramo de 12 minutos consume cuota. El texto queda en este PC hasta que lo copies."));
+        UpdateSpeechVisibility();
         calendarSyncSection.Children.Clear();
         calendarSyncSection.Children.Add(new TextBlock { Text = IsSpanish ? "Protección del calendario" : "Calendar protection", FontWeight = FontWeights.SemiBold });
         calendarSyncSection.Children.Add(calendarSyncStatus);
@@ -175,7 +264,7 @@ internal sealed class AccountWindow : Window
                         ? (IsSpanish ? "Protección de Outlook clásico activada." : "Classic Outlook availability sharing is on.")
                         : (IsSpanish ? "Se detuvieron los bloques de Outlook clásico." : "Classic Outlook blocks stopped.");
                 });
-        Button(T("Sign out", "Cerrar sesión"), async () => { var token = session.Token; store.Clear(); session = null; sharedProjectsAvailable = false; transcript.Clear(); projects.ItemsSource = null; meetings.ItemsSource = null; upcomingMeetings.ItemsSource = null; recordings.ItemsSource = null; invitations.ItemsSource = null; sharedProjects.ItemsSource = null; sharedMeetings.ItemsSource = null; Render(); try { await client.Logout(token); status.Text = T("Signed out.", "Sesión cerrada."); } catch { status.Text = T("Signed out on this device. The service could not revoke the session; try again when online.", "Sesión cerrada en este equipo. El servicio no pudo revocar la sesión; inténtalo de nuevo cuando tengas conexión."); } });
+        Button(T("Sign out", "Cerrar sesión"), async () => { var token = session.Token; store.Clear(); session = null; sharedProjectsAvailable = false; ClearMeetingResults(); projectName.Clear(); projects.ItemsSource = null; invitations.ItemsSource = null; sharedProjects.ItemsSource = null; sharedMeetings.ItemsSource = null; Render(); try { await client.Logout(token); status.Text = T("Signed out.", "Sesión cerrada."); } catch { status.Text = T("Signed out on this device. The service could not revoke the session; try again when online.", "Sesión cerrada en este equipo. El servicio no pudo revocar la sesión; inténtalo de nuevo cuando tengas conexión."); } });
         sharedProjectsSection.Children.Clear();
         Label(sharedProjectsSection, T("Invitations", "Invitaciones")); sharedProjectsSection.Children.Add(invitations);
         Button(sharedProjectsSection, T("Accept selected invitation…", "Aceptar la invitación seleccionada…"), async () => {
@@ -196,6 +285,8 @@ internal sealed class AccountWindow : Window
         Label(T("Projects", "Proyectos")); panel.Children.Add(projects); panel.Children.Add(projectName);
         Button(T("Create account project", "Crear proyecto en la cuenta"), async () => { var name = projectName.Text.Trim(); if (name.Length == 0) throw new InvalidOperationException(T("Enter a project name.", "Escribe un nombre de proyecto.")); await client.CreateProject(session.Token, name); projectName.Clear(); await Refresh(); },
             canRun: () => !string.IsNullOrWhiteSpace(projectName.Text));
+        Button(T("Add from WhatsApp…", "Agregar desde WhatsApp…"), ReviewChat,
+            canRun: () => sharedProjectsAvailable && projects.SelectedItem is AccountProject { Archived: false, Deleted: false });
         Label(T("Account meetings", "Reuniones de la cuenta")); panel.Children.Add(meetings);
         Label(T("Upcoming meetings with a link", "Próximas reuniones con enlace"));
         panel.Children.Add(upcomingMeetings);
@@ -208,11 +299,22 @@ internal sealed class AccountWindow : Window
         Button(T("Assign selected project to selected meeting", "Asignar el proyecto seleccionado a la reunión"), async () => { if (meetings.SelectedItem is not AccountMeeting m || projects.SelectedItem is not AccountProject p) throw new InvalidOperationException(T("Choose an account meeting and project.", "Elige una reunión y un proyecto de la cuenta.")); await client.AssociateProject(session.Token, m, p); await Refresh(); status.Text = T("Project assigned.", "Proyecto asignado."); },
             canRun: () => meetings.SelectedItem is AccountMeeting && projects.SelectedItem is AccountProject);
         Label(T("Account transcripts", "Transcripciones de la cuenta")); panel.Children.Add(recordings);
-        Button(T("Open selected transcript", "Abrir la transcripción seleccionada"), async () => { if (meetings.SelectedItem is not AccountMeeting m || recordings.SelectedItem is not AccountRecording r) throw new InvalidOperationException(T("Select a meeting and transcript.", "Elige una reunión y una transcripción.")); transcript.Text = r.Transcript ?? await client.Transcript(session.Token, m.Id, r.Id); },
+        var transcriptMenu = new Button { Content = "⋯", HorizontalAlignment = HorizontalAlignment.Left, ToolTip = T("Transcript options", "Opciones de transcripción") };
+        var menu = new ContextMenu();
+        var remove = new MenuItem { Header = T("Delete transcript…", "Eliminar transcripción…") };
+        remove.Click += async (_, _) => await Run(DeleteSelectedTranscript);
+        menu.Items.Add(remove);
+        transcriptMenu.Click += (_, _) => { menu.PlacementTarget = transcriptMenu; menu.IsOpen = true; };
+        panel.Children.Add(transcriptMenu);
+        Label(T("Search meetings, projects and transcripts", "Buscar reuniones, proyectos y transcripciones"));
+        panel.Children.Add(transcriptSearch);
+        Button(T("Search account", "Buscar en la cuenta"), SearchAccountTranscripts);
+        Button(T("Open selected transcript", "Abrir la transcripción seleccionada"), async () => { if (meetings.SelectedItem is not AccountMeeting m || recordings.SelectedItem is not AccountRecording r) throw new InvalidOperationException(T("Select a meeting and transcript.", "Elige una reunión y una transcripción.")); transcript.Text = await client.RecordingText(session.Token, m, r); var score = AccountTranscriptQuality.Estimate(transcript.Text, m.StartAt, m.EndAt); transcriptQuality.Text = score is null ? T("Quality not rated", "Calidad sin evaluar") : T($"Estimated quality {score}/10 · based on meeting time", $"Calidad estimada {score}/10 · basada en la duración de la reunión"); transcriptQuality.Foreground = score is null ? Brushes.Gray : score >= 9 ? Brushes.Green : score >= 5 ? Brushes.DarkOrange : Brushes.Red; },
             canRun: () => meetings.SelectedItem is AccountMeeting && recordings.SelectedItem is AccountRecording);
+        panel.Children.Add(transcriptQuality);
         panel.Children.Add(transcript);
         Label(T("Local meeting to copy", "Reunión local para copiar")); local.ItemsSource = library.ListMeetings(); panel.Children.Add(local);
-        MutedNote(T("Nothing is sent to your account automatically. Local audio and notes always stay on this PC.", "Nada se envía a tu cuenta automáticamente. El audio y las notas locales siempre se quedan en este PC."));
+        MutedNote(T("Copying a meeting or transcript does not include audio or private notes.", "Copiar una reunión o transcripción no incluye el audio ni las notas privadas."));
         Button(T("Create account meeting (metadata only)…", "Crear reunión en la cuenta (solo datos básicos)…"), async () => {
             if (local.SelectedItem is not MeetingRecord m) throw new InvalidOperationException(T("Choose a local meeting.", "Elige una reunión local."));
             var targetProject = projects.SelectedItem as AccountProject;
@@ -231,14 +333,64 @@ internal sealed class AccountWindow : Window
         }, canRun: () => local.SelectedItem is MeetingRecord && meetings.SelectedItem is AccountMeeting);
     }
     private void SharedProjectChanged(object sender, SelectionChangedEventArgs e) { sharedMeetings.ItemsSource = null; transcript.Clear(); }
+    private async Task DeleteSelectedTranscript()
+    {
+        if (session == null || meetings.SelectedItem is not AccountMeeting meeting || recordings.SelectedItem is not AccountRecording recording)
+            throw new InvalidOperationException(T("Select a meeting and transcript.", "Elige una reunión y una transcripción."));
+        var expectedSession = session;
+        var copy = recording.Source is "local-import" or "mac-archive";
+        var dialog = new Window { Owner = this, Title = T("Delete transcript", "Eliminar transcripción"), Width = 470, Height = 220, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var body = new StackPanel { Margin = new Thickness(20) };
+        body.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = copy
+            ? T("The account copy will be deleted. Local files remain. Type delete to confirm.", "Se eliminará la copia de la cuenta. Los archivos locales se conservan. Escribe delete para confirmar.")
+            : T("The account audio and transcript will be deleted. Local copies may remain. Type delete to confirm.", "Se eliminarán el audio y la transcripción de la cuenta. Pueden quedar copias locales. Escribe delete para confirmar.") });
+        var input = new TextBox { Margin = new Thickness(0, 12, 0, 8) };
+        var confirm = new Button { Content = T("Delete", "Eliminar"), IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Right };
+        input.TextChanged += (_, _) => confirm.IsEnabled = input.Text == "delete";
+        confirm.Click += (_, _) => dialog.DialogResult = true;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(new Button { Content = T("Cancel", "Cancelar"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) });
+        buttons.Children.Add(confirm);
+        body.Children.Add(input);
+        body.Children.Add(buttons);
+        dialog.Content = body;
+        dialog.ContentRendered += (_, _) => input.Focus();
+        if (dialog.ShowDialog() != true) return;
+        if (session != expectedSession || !ReferenceEquals(meetings.SelectedItem, meeting) || !ReferenceEquals(recordings.SelectedItem, recording))
+            throw new InvalidOperationException(T("The account or selection changed. Choose the transcript again.", "La cuenta o selección cambió. Elige nuevamente la transcripción."));
+        await client.DeleteTranscript(expectedSession.Token, meeting.Id, recording, input.Text);
+        ClearMeetingResults();
+        await Refresh();
+        status.Text = T("Account transcript deleted.", "Transcripción de la cuenta eliminada.");
+    }
+
+    private async Task SearchAccountTranscripts()
+    {
+        if (session == null) return;
+        var owner = session;
+        var snapshot = allAccountMeetings;
+        var (matches, incomplete) = await client.SearchMeetings(owner.Token, snapshot, transcriptSearch.Text);
+        if (owner != session || snapshot != allAccountMeetings) return;
+        meetings.ItemsSource = matches;
+        status.Text = incomplete ? T("Some transcripts could not be searched. Try again.", "No se pudieron buscar algunas transcripciones. Inténtalo de nuevo.") : T("Search complete.", "Búsqueda completada.");
+    }
     private void MeetingChanged(object sender, SelectionChangedEventArgs e)
-    { transcript.Clear(); recordings.ItemsSource = (meetings.SelectedItem as AccountMeeting)?.Recordings ?? []; }
+    { transcript.Clear(); transcriptQuality.Text = ""; recordings.ItemsSource = (meetings.SelectedItem as AccountMeeting)?.Recordings ?? []; }
     private async Task Refresh()
     {
         if (session == null) return;
         var fresh = await client.Session(session.Token);
         if (fresh.UserId != session.UserId || fresh.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) throw new InvalidDataException(T("The account service returned an invalid session.", "El servicio de cuenta devolvió una sesión no válida."));
-        session = session with { ExpiresAt = fresh.ExpiresAt }; store.Save(new AccountSession(origin, session));
+        var current = store.Load(origin);
+        if (current == null || current.Credentials.Token != session.Token) throw new AccountHttpException(401);
+        session = session with { ExpiresAt = fresh.ExpiresAt };
+        store.Save(current with { Credentials = session });
+        directAvailable = fresh.Features?.DirectCloudTranscription == true;
+        UpdateSpeechVisibility();
+        automaticSpeech.IsEnabled = directAvailable || current.AutomaticSpeech != null;
+        automaticSpeech.Content = directAvailable
+            ? T("Automatically transcribe new recordings with ElevenLabs", "Transcribir nuevas grabaciones automáticamente con ElevenLabs")
+            : T("ElevenLabs unavailable for this account", "ElevenLabs no disponible para esta cuenta");
         var p = await client.Projects(session.Token); var m = await client.Meetings(session.Token);
         var sharedState = await client.SharedContext(session.Token, fresh.Features?.SharedProjects == true);
         sharedProjectsAvailable = sharedState.Enabled;
@@ -248,6 +400,8 @@ internal sealed class AccountWindow : Window
         sharedProjectsSection.Visibility = sharedProjectsAvailable ? Visibility.Visible : Visibility.Collapsed;
         projects.ItemsSource = p.Projects.Where(x => !x.Deleted && !x.Archived).ToArray();
         var availableMeetings = m.Meetings.Where(x => !x.Deleted).ToArray();
+        transcriptSearch.Clear();
+        allAccountMeetings = availableMeetings;
         meetings.ItemsSource = availableMeetings;
         upcomingMeetings.ItemsSource = availableMeetings
             .Where(x => !string.IsNullOrWhiteSpace(x.MeetingUrl)

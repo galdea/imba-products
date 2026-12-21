@@ -5,6 +5,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../HallE.Core.Tests/DirectSpeechChecks.cs" Link="DirectSpeechChecks.cs" />
     <ProjectReference Include="../HallE.Windows/HallE.Windows.csproj" />
   </ItemGroup>
 </Project>

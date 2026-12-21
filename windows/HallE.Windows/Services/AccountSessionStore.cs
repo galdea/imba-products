@@ -5,7 +5,7 @@ using HallE.Core;
 
 namespace HallE.Windows.Services;
 
-internal sealed record AccountSession(string Origin, AccountCredentials Credentials);
+internal sealed record AccountSession(string Origin, AccountCredentials Credentials, [property: System.Text.Json.Serialization.JsonPropertyName("AutomaticSpeechWithUSFallback")] Guid? AutomaticSpeech = null);
 internal sealed class AccountSessionStore(string root)
 {
     private string PathName => Path.Combine(root, ".credentials", "account-session.dpapi");

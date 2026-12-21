@@ -36,6 +36,7 @@
                            VerticalAlignment="Center" Margin="11,0,0,0" />
 
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <Button Content="Import history" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnboardingHubButton_Click" />
                 <Button Content="Account" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="AccountButton_Click" />
                 <Button x:Name="OpenLibraryButton" Content="Open library folder" Style="{StaticResource SecondaryButton}"
                         Margin="0,0,8,0" Click="OpenLibraryButton_Click" AutomationProperties.Name="Open Imba Context library folder" />
@@ -188,6 +189,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel x:Name="RecordingLevelPanel" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
                                     <TextBlock Text="Input level" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
@@ -199,6 +201,8 @@
                                         Click="StartRecordingButton_Click" AutomationProperties.Name="Start recording" />
                                 <Button x:Name="StopRecordingButton" Grid.Column="2" Content="Stop recording" Style="{StaticResource DangerButton}" IsEnabled="False"
                                         Visibility="Collapsed" Click="StopRecordingButton_Click" AutomationProperties.Name="Stop recording" />
+                                <Button x:Name="PauseRecordingButton" Grid.Column="3" Content="Pause" Margin="8,0,0,0"
+                                        Visibility="Collapsed" Click="PauseRecordingButton_Click" AutomationProperties.Name="Pause recording" />
                             </Grid>
 
                             <!-- Non-blocking silence reminder: never takes focus and never stops on its own. -->
@@ -339,23 +343,27 @@
             </Grid>
         </Border>
 
-        <Border x:Name="OnboardingOverlay" Grid.RowSpan="3" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed" Panel.ZIndex="20">
+        <Border x:Name="OnboardingOverlay" Grid.RowSpan="3" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed"
+                Panel.ZIndex="20" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
+                AutomationProperties.LabeledBy="{Binding ElementName=OnboardingTitle}">
             <Border Style="{StaticResource CardBorder}" MaxWidth="610" Margin="16" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="28">
                     <Image Width="64" Height="64" Source="Assets/imba-context.png" Stretch="Uniform" HorizontalAlignment="Left" />
-                    <TextBlock Text="Imba Context for Windows" FontSize="27" FontWeight="SemiBold" Margin="0,16,0,7" />
-                    <TextBlock Text="Record meetings, keep them in a local library and transcribe them when you ask."
+                    <TextBlock x:Name="OnboardingTitle" Text="Welcome to Imba Context" FontSize="27" FontWeight="SemiBold" Margin="0,16,0,7" />
+                    <TextBlock Text="You can record on this PC without an account. Recording starts only when you press Start recording."
                                Foreground="{DynamicResource MutedTextBrush}" LineHeight="20" />
-                    <TextBlock Text="Imba Context captures your microphone and computer audio by default so calls on speakers, wired headsets, or Bluetooth headphones are recorded cleanly. Nothing records or uploads until you start a recording."
+                    <TextBlock Text="By default, recordings include your microphone and all computer audio. Choose Microphone only before recording to leave out other sounds. Your choice is saved."
                                Margin="0,14,0,0" />
-                    <TextBlock Text="Before you start each recording, choose Microphone + all computer audio or Microphone only. The capture mode cannot change while recording; your preference is remembered."
+                    <TextBlock Text="Have pilot access? Open Account, then sign in with your own Google account. You can also do this later."
                                Margin="0,10,0,0" />
-
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
-                        <Button Content="Transcription settings" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnboardingSettingsButton_Click" />
-                        <Button Content="Continue" Click="CompleteOnboardingButton_Click" IsDefault="True" />
-                    </StackPanel>
+                    <TextBlock Text="After you continue, use Import history for past meetings or Settings to configure transcription."
+                               Foreground="{DynamicResource MutedTextBrush}" Margin="0,10,0,0" />
+                    <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
+                        <Button x:Name="OnboardingAccount" Content="Open Account" Style="{StaticResource SecondaryButton}" Margin="0,8,8,0" Click="OnboardingAccountButton_Click" />
+                        <Button x:Name="OnboardingContinue" Content="Continue" IsDefault="True" Margin="0,8,0,0" Click="CompleteOnboardingButton_Click"
+                                AutomationProperties.HelpText="Continue to your library. Signing in is optional." />
+                    </WrapPanel>
                 </StackPanel>
                 </ScrollViewer>
             </Border>

@@ -41,6 +41,7 @@ public sealed class AudioRecorder : IDisposable
     private int _microphoneRebindQueued;
 
     private bool _sessionActive;
+    private bool _paused;
     private bool _stopRequested;
     private bool _disposed;
     private string? _captureWarning;
@@ -61,6 +62,19 @@ public sealed class AudioRecorder : IDisposable
     public bool HasActiveSession
     {
         get { lock (_gate) { return _sessionActive; } }
+    }
+
+    public bool IsPaused { get { lock (_gate) { return _paused; } } }
+
+    public void SetPaused(bool paused)
+    {
+        lock (_gate)
+        {
+            if (!_sessionActive || _stopRequested || _clock is null) return;
+            if (_paused == paused) return;
+            _paused = paused;
+            if (paused) _clock.Stop(); else _clock.Start();
+        }
     }
 
     public event Action<float>? LevelChanged;
@@ -98,6 +112,8 @@ public sealed class AudioRecorder : IDisposable
             {
                 throw new InvalidOperationException("A recording is already active in this recorder.");
             }
+
+            _paused = false;
 
             _sessionActive = true;
             _stopRequested = false;
@@ -571,7 +587,11 @@ public sealed class AudioRecorder : IDisposable
     {
         try
         {
-            channel.Sink.Write(args.Buffer, args.BytesRecorded);
+            lock (_gate)
+            {
+                if (_paused) return;
+                channel.Sink.Write(args.Buffer, args.BytesRecorded);
+            }
             LevelChanged?.Invoke(CalculateLevel(args.Buffer, args.BytesRecorded));
         }
         catch (Exception exception)
@@ -608,7 +628,11 @@ public sealed class AudioRecorder : IDisposable
     {
         try
         {
-            channel.Sink.Write(args.Buffer, args.BytesRecorded);
+            lock (_gate)
+            {
+                if (_paused) return;
+                channel.Sink.Write(args.Buffer, args.BytesRecorded);
+            }
         }
         catch (Exception exception)
         {

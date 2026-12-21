@@ -9,12 +9,43 @@ namespace HallE.Core;
 public sealed record AccountCredentials(string UserId, string Token, double ExpiresAt, string? Email);
 public sealed record AccountProject(string Id, string? Name, int Revision, bool Deleted, bool Archived)
 { public override string ToString() => Name ?? AccountLabels.T("Unnamed project", "Proyecto sin nombre"); }
-public sealed record AccountRecording(string Id, string? Transcript, bool TranscriptAvailable, bool TranscriptStoredSeparately)
-{ public override string ToString() => AccountLabels.T("Transcript", "Transcripción") + " · " + Id; }
+public sealed record AccountRecording(string Id, string? Transcript, bool TranscriptAvailable, bool TranscriptStoredSeparately, string? Source = null, string? Status = null)
+{ public override string ToString() => AccountLabels.T("Transcript", "Transcripción") + (Status is null ? "" : " · " + Status) + " · " + Id; }
 public sealed record AccountMeeting(string Id, string Title, string StartAt, string EndAt, int Revision, bool Deleted, AccountProject? Project, AccountRecording[]? Recordings, string? Kind, string? MeetingUrl = null)
 { public override string ToString() => Title + (Project?.Name is { } name ? " · " + name : ""); }
 public sealed record AccountProjects(AccountProject[] Projects);
 public sealed record AccountMeetings(AccountMeeting[] Meetings);
+public static class AccountTranscriptQuality
+{
+    public static int? Estimate(string text, string start, string end)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"sin transcribir|sin verificar|inaudible|ininteligible|untranscribed|unverified|\[fragmento\s*\d+", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return 2;
+        var clean = System.Text.RegularExpressions.Regex.Replace(text, @"\[[^\]\n]*\]|\([^\)\n]*\)", " ");
+        var tokens = System.Text.RegularExpressions.Regex.Matches(clean.ToLowerInvariant(), @"\p{L}+").Select(m => m.Value).ToArray();
+        if (tokens.Length == 0) return 1;
+        if (!DateTimeOffset.TryParse(start, out var a) || !DateTimeOffset.TryParse(end, out var b)) return null;
+        var seconds = (b - a).TotalSeconds;
+        if (!double.IsFinite(seconds) || seconds < 30) return null;
+        var rate = tokens.Length * 60.0 / seconds;
+        if (rate < 45) return 3;
+        if (rate > 220) return 4;
+        var groups = Enumerable.Range(0, Math.Max(0, tokens.Length - 3)).Select(i => string.Join(" ", tokens.Skip(i).Take(4))).Distinct().Count();
+        if (groups < (tokens.Length - 3) * .8) return 4;
+        if (rate < 90) return 6;
+        var ranges = System.Text.RegularExpressions.Regex.Matches(text, @"(?m)^\s*\[(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)\s*[–-]\s*(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)[^\]\n]*\]");
+        if (ranges.Count == 0) return 7;
+        double last = 0, covered = 0;
+        foreach (System.Text.RegularExpressions.Match range in ranges)
+        {
+            double Read(int n) => double.Parse(range.Groups[n].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var begin = Read(1) * 3600 + Read(2) * 60 + Read(3);
+            var finish = Read(4) * 3600 + Read(5) * 60 + Read(6);
+            if (begin < 0 || begin > last + Math.Min(60, seconds * .15) || finish <= begin || finish > seconds + 2 || finish < last) return 5;
+            covered += Math.Max(0, Math.Min(seconds, finish) - Math.Max(last, begin)); last = finish;
+        }
+        return last < seconds * .90 || covered < seconds * .65 ? 6 : 9;
+    }
+}
 public sealed record AccountChallenge(string ChallengeId);
 public sealed record Invitation(string InvitationId, string ProjectName, string? InviterEmail, string? InviterName, string Role, bool RequiresApproval, bool SharesMeetings)
 { public override string ToString() => $"{ProjectName} · {InviterName ?? InviterEmail ?? AccountLabels.T("Inviter", "Quien invita")} · {AccountLabels.Role(Role)}"; }
@@ -29,7 +60,7 @@ public sealed record SharedMeeting(string MeetingId, string Title, string StartA
 public sealed record SharedMeetings(SharedMeeting[] Meetings);
 public sealed record SharedMeetingDetail(SharedMeeting Meeting);
 public sealed record SignInMethods(bool Google, bool Email);
-public sealed record AccountFeatures(bool AccountDeletion = false, bool LazyTranscripts = false, bool SharedProjects = false, bool IdempotentInvitations = false);
+public sealed record AccountFeatures(bool AccountDeletion = false, bool LazyTranscripts = false, bool SharedProjects = false, bool IdempotentInvitations = false, bool DirectCloudTranscription = false);
 public sealed record SharedContextState(bool Enabled, Invitation[] Invitations, Membership[] Memberships);
 
 public sealed record ProjectContextProject(string Id, string Name, string? Org = null, string? Role = null, string? HistoricalScope = null);
@@ -189,12 +220,12 @@ public sealed record BrowserStart(string Url, string PollToken);
 public sealed record CalendarSyncManageResponse(string Url);
 
 /// <summary>Account calls never follow redirects or send credentials to a different origin.</summary>
-public sealed class AccountClient : IDisposable
+public sealed partial class AccountClient : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient http;
     private readonly Uri endpoint;
-    public AccountClient(string? origin, HttpMessageHandler? handler = null)
+    public AccountClient(string? origin, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) ||
@@ -203,7 +234,7 @@ public sealed class AccountClient : IDisposable
         endpoint = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/account/v1/");
         http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false })
         {
-            Timeout = TimeSpan.FromSeconds(25)
+            Timeout = timeout ?? TimeSpan.FromSeconds(25)
         };
     }
     public void Dispose() => http.Dispose();
@@ -326,6 +357,18 @@ public sealed class AccountClient : IDisposable
     public async Task Logout(string token) { using var response = await Send("POST", "auth/logout", token, new { }); }
     public Task<AccountProjects> Projects(string token) => Read<AccountProjects>("GET", "projects", token);
     public Task<AccountMeetings> Meetings(string token) => Read<AccountMeetings>("GET", "meetings?transcripts=lazy", token);
+    public async Task ShareWhatsAppExcerpt(string token, AccountProject project, string text, Guid id, bool confirmed)
+    {
+        if (!confirmed || project.Archived || project.Deleted || id == Guid.Empty ||
+            !Guid.TryParseExact(project.Id, "D", out _) || text.Trim().Length is < 1 or > 16000)
+            throw new InvalidOperationException("Review the project and excerpt before sharing.");
+        using var response = await Send("POST", $"context/projects/{project.Id}/context-items", token, new {
+            id, sourceId = id, sourceType = "whatsapp", title = "WhatsApp", artifactKind = "stakeholder_interview",
+            claimStatus = "proposed", untrustedEvidence = true, visibility = "project_shared", excerptQuote = text.Trim()
+        });
+        if (response.StatusCode != HttpStatusCode.Created) throw new InvalidDataException();
+    }
+
     public async Task CreateProject(string token, string name) { using var response = await Send("PUT", "projects/" + Guid.NewGuid(), token, new { name, baseRevision = 0 }); }
     public async Task CreateMeeting(string token, MeetingRecord meeting, AccountProject? project)
     {
@@ -349,4 +392,54 @@ public sealed class AccountClient : IDisposable
     }
     public async Task<string> Transcript(string token, string meetingId, string recordingId)
     { using var response = await Send("GET", $"meetings/{Id(meetingId)}/recordings/{Id(recordingId)}/transcript", token); return await response.Content.ReadAsStringAsync(); }
+    public Task<string> RecordingText(string token, AccountMeeting meeting, AccountRecording recording) =>
+        !string.IsNullOrEmpty(recording.Transcript) ? Task.FromResult(recording.Transcript)
+            : Transcript(token, meeting.Id, recording.Id);
+
+    public async Task<(AccountMeeting[] Matches, bool Incomplete)> SearchMeetings(
+        string token, AccountMeeting[] meetings, string query)
+    {
+        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var compare = System.Globalization.CultureInfo.CurrentCulture.CompareInfo;
+        bool Matches(string? text) => words.All(word => compare.IndexOf(text ?? "", word,
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+        var matches = new List<AccountMeeting>();
+        var incomplete = false;
+        var offline = false;
+        foreach (var meeting in meetings.Where(m => !m.Deleted))
+        {
+            if (Matches(meeting.Title) || Matches(meeting.Project?.Name))
+            {
+                matches.Add(meeting);
+                continue;
+            }
+            foreach (var recording in meeting.Recordings ?? [])
+            {
+                if (!recording.TranscriptAvailable && !recording.TranscriptStoredSeparately &&
+                    string.IsNullOrEmpty(recording.Transcript)) continue;
+                if (offline && string.IsNullOrEmpty(recording.Transcript)) continue;
+                try
+                {
+                    if (!Matches(await RecordingText(token, meeting, recording))) continue;
+                    matches.Add(meeting);
+                    break;
+                }
+                catch (AccountHttpException ex) when (ex.Status is 401 or 403) { throw; }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    // Avoid another timeout for each remaining remote recording.
+                    offline = incomplete = true;
+                }
+                catch (AccountHttpException) { incomplete = true; }
+            }
+        }
+        return (matches.ToArray(), incomplete);
+    }
+
+    public async Task DeleteTranscript(string token, string meetingId, AccountRecording recording, string confirmation)
+    {
+        if (confirmation != "delete") throw new InvalidOperationException("Type delete to confirm.");
+        var kind = recording.Source is "local-import" or "mac-archive" ? "imports" : "recordings";
+        using var response = await Send("DELETE", $"meetings/{Id(meetingId)}/{kind}/{Id(recording.Id)}", token);
+    }
 }

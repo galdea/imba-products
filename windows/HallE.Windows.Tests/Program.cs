@@ -9,6 +9,8 @@ var root = Path.Combine(Path.GetTempPath(), "hall-e-service-tests-" + Guid.NewGu
 var passed = 0;
 try
 {
+    Directory.CreateDirectory(root);
+    await DirectSpeechChecks.Run(root, Check);
     var library = new LibraryStore(root);
     var accountStore = new AccountSessionStore(root);
     const string accountOrigin = "https://pilot.example.test";
@@ -19,6 +21,17 @@ try
     Check(accountStore.Load("https://other.example.test") == null, "Account credentials stay bound to their origin");
     Check(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(root, ".credentials", "account-session.dpapi")))
         .Contains(accountSession.Credentials.Token), "Account token is encrypted on disk");
+    CheckSpeechPermission();
+    void CheckSpeechPermission()
+    {
+        Check(accountStore.Load(accountOrigin)?.AutomaticSpeech == null, "Automatic speech defaults off");
+        var approved = accountSession with { AutomaticSpeech = Guid.NewGuid() };
+        accountStore.Save(approved);
+        Check(accountStore.Load(accountOrigin)?.AutomaticSpeech == approved.AutomaticSpeech, "Explicit permission is stored with the protected session");
+        accountStore.Clear();
+        accountStore.Save(accountSession);
+        Check(accountStore.Load(accountOrigin)?.AutomaticSpeech == null, "Fresh login does not inherit automatic speech");
+    }
     accountStore.Clear();
     Check(accountStore.Load(accountOrigin) == null, "Account sign-out removes saved credentials");
     var credentials = new CredentialStore(root);

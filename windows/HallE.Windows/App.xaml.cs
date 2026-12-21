@@ -143,6 +143,16 @@ public partial class App : Application
         try
         {
             await window.Initialization;
+            Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            var welcome = (FrameworkElement)window.Content;
+            var welcomeBitmap = new RenderTargetBitmap((int)Math.Ceiling(welcome.ActualWidth), (int)Math.Ceiling(welcome.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            welcomeBitmap.Render(welcome);
+            var welcomeEncoder = new PngBitmapEncoder();
+            welcomeEncoder.Frames.Add(BitmapFrame.Create(welcomeBitmap));
+            using (var output = File.Create(Path.ChangeExtension(resultPath, ".welcome.png"))) welcomeEncoder.Save(output);
+            await window.VerifySmokeWelcomeAsync();
             await window.VerifySmokeMeetingRefreshAsync();
             window.VerifySmokeThemeContrast();
             var metadata = typeof(AccountWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
@@ -172,6 +182,7 @@ public partial class App : Application
             {
                 success = window.IsLoaded && window.Initialization.IsCompletedSuccessfully,
                 windowLoaded = window.IsLoaded,
+                welcomeVerified = true,
                 meetingRefreshVerified = true,
                 accountConfigured = true,
                 themeContrastVerified = true,

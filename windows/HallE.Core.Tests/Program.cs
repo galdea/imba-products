@@ -1,14 +1,26 @@
 using HallE.Core;
 
+if (args is ["--local-interop", var fixture])
+{
+    await LocalInterop.Run(fixture);
+    return 0;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "hall-e-core-tests-" + Guid.NewGuid().ToString("N"));
 var passed = 0;
 try
 {
+    Directory.CreateDirectory(root);
+    await DirectSpeechChecks.Run(root, Check);
     var store = new LibraryStore(root);
     OutlookAdapterChecks.Run(Check);
     AudioCapturePolicyChecks.Run(Check, store);
     AccountLabelChecks.Run(Check);
+    Check(AccountTranscriptQuality.Estimate("inaudible", "", "") == 2, "Unverified passages receive a low quality score");
+    Check(AccountTranscriptQuality.Estimate("hola", "", "") == null, "Missing meeting duration leaves quality unrated");
+    Check(AccountTranscriptQuality.Estimate("hola", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z") == 3, "Sparse transcript receives low quality");
     MsixManifestChecks.Run(Check);
+    HallE.Core.Tests.OnboardingConnectorChecks.Run(Check);
     var busy = new BusySlot(DateTime.UnixEpoch, DateTime.UnixEpoch.AddMinutes(30));
     Check(BusySlot.Missing([busy, busy], [], []).SetEquals([busy]), "Deduplicate simultaneous sources");
     Check(!BusySlot.Missing([busy], [busy], []).Any() && !BusySlot.Missing([busy], [], [busy]).Any(), "No echo or duplicate");
@@ -18,6 +30,14 @@ try
     var settings = store.LoadSettings();
     Check(settings.Provider == TranscriptionProvider.Local && !settings.DeepgramConsent && !settings.SpeechmaticsConsent,
         "Fresh profile defaults to local speech with no cloud consent");
+    Check(!settings.OnboardingCompleted, "A fresh profile shows the welcome screen");
+    var welcome = new LibraryStore(Path.Combine(root, "welcome"));
+    var beforeWelcome = settings with { Language = "es-CL", PreferredCaptureMode = CaptureMode.Microphone };
+    welcome.SaveSettings(beforeWelcome);
+    welcome.CompleteOnboarding();
+    welcome.CompleteOnboarding();
+    Check(new LibraryStore(welcome.RootPath).LoadSettings() == (beforeWelcome with { OnboardingCompleted = true }),
+        "Continuing twice persists the welcome choice without changing capture, language or consent");
     var project = store.CreateProject("Research");
     Check(store.CreateProject("research").Id == project.Id, "Project names are deduplicated");
     var meeting = store.CreateMeeting("Team meeting", project.Id, "es-CL", CaptureMode.Microphone);
@@ -83,6 +103,28 @@ try
     var mock = new AccountMock();
     using (var account = new AccountClient("https://account.example.test", mock))
     {
+        var deletionId = "00000000-0000-0000-0000-000000000001";
+        var recording = new AccountRecording(deletionId, null, true, false, "local-import");
+        var searchable = new AccountMeeting(deletionId, "Reunión del martes", "", "", 1, false, null, [recording], null);
+        var beforeSearch = mock.Requests.Count;
+        var titleMatch = await account.SearchMeetings("token", [searchable, searchable with { Deleted = true }], " martes  REUNION ");
+        Check(titleMatch.Matches.Length == 1 && !titleMatch.Incomplete && mock.Requests.Count == beforeSearch, "Search skips deleted and avoids unnecessary fetches");
+        mock.NextStatus = System.Net.HttpStatusCode.OK;
+        mock.NextBody = "Cotización de mañana";
+        var bodyMatch = await account.SearchMeetings("token", [searchable with { Recordings = [recording with { Transcript = "" }] }], "manana cotizacion");
+        Check(bodyMatch.Matches.Length == 1 && !bodyMatch.Incomplete, "Search loads lazy empty transcripts and tolerates accents");
+        mock.NextStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+        var partial = await account.SearchMeetings("token", [searchable, searchable with { Title = "otro" }], "otro");
+        Check(partial.Incomplete && partial.Matches.Length == 1, "Partial search keeps later title matches");
+        mock.NextStatus = System.Net.HttpStatusCode.Unauthorized;
+        Throws<AccountHttpException>(() => account.SearchMeetings("token", [searchable], "otro").GetAwaiter().GetResult(), "Search propagates expired session");
+        var requestCount = mock.Requests.Count;
+        Throws<InvalidOperationException>(() => account.DeleteTranscript("token", deletionId, recording, "delet").GetAwaiter().GetResult(), "Deletion requires exact confirmation");
+        Check(mock.Requests.Count == requestCount, "Wrong deletion confirmation sends no request");
+        await account.DeleteTranscript("token", deletionId, recording, "delete");
+        Check(mock.Requests.Last().Contains("/imports/"), "Imported transcript deletion uses import endpoint");
+        await account.DeleteTranscript("token", deletionId, recording with { Source = "phone" }, "delete");
+        Check(mock.Requests.Last().Contains("/recordings/"), "Phone transcript deletion uses recording endpoint");
         Check(AccountClient.TryValidateSignInCode(" 00123456 ", out var trimmedCode) && trimmedCode == "00123456",
             "8-digit sign-in code trims whitespace and preserves leading zeros");
         foreach (var badCode in new[] { "", "1234567", "123456789", "1234abcd", "1234-5678" })
@@ -171,6 +213,19 @@ try
             mock.Link = unsafeLink;
             Throws<InvalidDataException>(() => account.CalendarSyncManageUrl(credentials.Token).GetAwaiter().GetResult(), "Reject untrusted calendar settings link");
         }
+        var chatTarget = new AccountProject(Guid.NewGuid().ToString(), "Andes", 1, false, false);
+        var beforeChat = mock.Requests.Count;
+        foreach (var bad in new[] { (chatTarget, false), (chatTarget with { Archived = true }, true),
+            (chatTarget with { Id = "../outside" }, true) }) {
+            Throws<InvalidOperationException>(() => account.ShareWhatsAppExcerpt(credentials.Token, bad.Item1,
+                "Test agreement", Guid.NewGuid(), bad.Item2).GetAwaiter().GetResult(), "Reject unconfirmed or invalid WhatsApp target");
+        }
+        Check(beforeChat == mock.Requests.Count, "Rejected WhatsApp submissions stay local");
+        mock.NextStatus = System.Net.HttpStatusCode.Created;
+        await account.ShareWhatsAppExcerpt(credentials.Token, chatTarget, "Test agreement", Guid.NewGuid(), true);
+        Check(mock.Requests.Last().Contains("/projects/" + chatTarget.Id + "/context-items") &&
+              mock.Requests.Last().Contains("\"claimStatus\":\"proposed\"") && mock.Requests.Last().Contains("\"untrustedEvidence\":true"),
+              "Reviewed WhatsApp text goes to exactly the chosen project as untrusted evidence");
         await account.CreateProject(credentials.Token, "Project");
         await account.CreateMeeting(credentials.Token, meeting, null);
         var publishRequestsBefore = mock.Requests.Count;
