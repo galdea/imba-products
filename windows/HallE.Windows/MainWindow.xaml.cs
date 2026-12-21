@@ -97,6 +97,7 @@ public partial class MainWindow : Window
 
         _smokeMode = smokeMode;
         _library = new LibraryStore(storageRoot);
+        InitializeAtlas(storageRoot);
         _credentials = new CredentialStore(storageRoot);
         _transcriptionService = new TranscriptionService(_library, _credentials);
         _recorder = new AudioRecorder();
@@ -270,6 +271,7 @@ public partial class MainWindow : Window
             StopPlayback();
             ClearMeetingDetail();
         }
+        await RefreshAtlasBoardAsync();
     }
 
     private async Task SwitchMeetingAsync(MeetingRecord? requestedMeeting, bool reload = false)
@@ -398,11 +400,17 @@ public partial class MainWindow : Window
             return;
 
         var item = MeetingsListBox.SelectedItem as MeetingListItem;
-        await SwitchMeetingAsync(item?.Meeting);
+        if (item is not null)
+            await OpenMeetingDetailAsync(item.Meeting);
+        else
+            await SwitchMeetingAsync(null);
     }
 
     private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        var hasText = !string.IsNullOrWhiteSpace(SearchTextBox.Text);
+        SearchPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+        ClearSearchButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
         if (!IsLoaded)
             return;
         _searchTimer.Stop();
@@ -415,6 +423,7 @@ public partial class MainWindow : Window
         try
         {
             await RefreshMeetingsAsync();
+            RenderGlobalSearch();
         }
         catch (Exception ex)
         {
@@ -558,8 +567,10 @@ public partial class MainWindow : Window
             RecordingStateTextBlock.Text = captureMode == CaptureMode.MicrophoneAndSystem ? "Recording microphone + computer audio" : "Recording microphone";
             StopRecordingButton.IsEnabled = true;
             StartRecordingButton.IsEnabled = false;
-            SettingsButton.IsEnabled = false;
+            SettingsMenuItem.IsEnabled = false;
             UpdateRecordingChrome();
+            if (_viewMode == WorkspaceViewMode.RecordingPrep)
+                SetWorkspaceView(_returnMode);
             ShowStatus("Recording. Use Stop recording to finish and safely close the audio file.");
 
             await RefreshMeetingsAsync(meeting.Id);
@@ -665,7 +676,7 @@ public partial class MainWindow : Window
                 RecordingStateTextBlock.Text = "Capture stopped with an error";
                 var failedMeetingId = _recordingMeeting?.Id;
                 _recordingMeeting = null;
-                SettingsButton.IsEnabled = true;
+                SettingsMenuItem.IsEnabled = true;
                 SetRecordingComposerEnabled(true);
                 if (failedMeetingId is not null)
                 {
@@ -705,7 +716,7 @@ public partial class MainWindow : Window
             // Capture has ended even if the metadata disk is full. Leaving the
             // old meeting active makes Stop and safe close fail on every retry.
             _recordingMeeting = null;
-            SettingsButton.IsEnabled = true;
+            SettingsMenuItem.IsEnabled = true;
             SetRecordingComposerEnabled(true);
         }
 
@@ -749,15 +760,18 @@ public partial class MainWindow : Window
     // The clock and input meter only appear while recording; the state line stays.
     private void UpdateRecordingChrome()
     {
-        var captureActive = _recordingMeeting is not null || _recorder.HasActiveSession;
+        var captureActive = _recordingMeeting is not null || _recorder.HasActiveSession || _smokeSyntheticRecording;
+        var paused = _smokeSyntheticRecording ? _smokeSyntheticPaused : _recorder.IsPaused;
+        PrepareRecordButton.Visibility = captureActive ? Visibility.Collapsed : Visibility.Visible;
         StartRecordingButton.Visibility = captureActive ? Visibility.Collapsed : Visibility.Visible;
         StopRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
         PauseRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
-        PauseRecordingButton.IsEnabled = _recordingMeeting is not null && _recorder.HasActiveSession && _stopRecordingTask is null;
-        PauseRecordingButton.Content = _recorder.IsPaused ? "Resume" : "Pause";
-        AutomationProperties.SetName(PauseRecordingButton, _recorder.IsPaused ? "Resume recording" : "Pause recording");
-        RecordingTimerTextBlock.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
-        RecordingLevelPanel.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
+        PauseRecordingButton.IsEnabled = (_recordingMeeting is not null && _recorder.HasActiveSession && _stopRecordingTask is null) || _smokeSyntheticRecording;
+        PauseRecordingButton.Content = paused ? "▶" : "❚❚";
+        AutomationProperties.SetName(PauseRecordingButton, paused ? "Resume recording" : "Pause recording");
+        ActiveRecordingStrip.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
+        LivePulseDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, paused ? "WarningBrush" : "RecordRedBrush");
+        RecordingLevelPanel.Visibility = captureActive && !paused ? Visibility.Visible : Visibility.Collapsed;
         if (!captureActive)
             HideSilenceNotice();
     }
@@ -1521,7 +1535,9 @@ public partial class MainWindow : Window
     };
 
     private static string FormatClock(TimeSpan value) =>
-        $"{(int)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}";
+        value.TotalHours >= 1
+            ? $"{(int)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}"
+            : $"{value.Minutes:00}:{value.Seconds:00}";
 
     private static string FormatShortClock(TimeSpan value) =>
         value.TotalHours >= 1

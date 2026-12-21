@@ -21,6 +21,7 @@ try
     Check(AccountTranscriptQuality.Estimate("hola", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z") == 3, "Sparse transcript receives low quality");
     MsixManifestChecks.Run(Check);
     HallE.Core.Tests.OnboardingConnectorChecks.Run(Check);
+    HallE.Core.Tests.AtlasEngineChecks.Run(Check, root);
     var busy = new BusySlot(DateTime.UnixEpoch, DateTime.UnixEpoch.AddMinutes(30));
     Check(BusySlot.Missing([busy, busy], [], []).SetEquals([busy]), "Deduplicate simultaneous sources");
     Check(!BusySlot.Missing([busy], [busy], []).Any() && !BusySlot.Missing([busy], [], [busy]).Any(), "No echo or duplicate");

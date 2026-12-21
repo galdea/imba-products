@@ -54,7 +54,7 @@ internal sealed class AccountWindow : Window
     private bool sharedProjectsAvailable;
     private bool calendarSyncBrowserPendingReturn;
 
-    public AccountWindow(LibraryStore library, Func<AccountMeeting, Task<bool>>? joinAndRecord = null)
+    public AccountWindow(LibraryStore library, Func<AccountMeeting, Task<bool>>? joinAndRecord = null, bool offlinePreview = false)
     {
         this.library = library;
         this.joinAndRecord = joinAndRecord;
@@ -108,6 +108,14 @@ internal sealed class AccountWindow : Window
         recordings.SelectionChanged += (_, _) => { transcript.Clear(); transcriptQuality.Text = ""; };
         foreach (var field in new[] { email, code, projectName })
             field.TextChanged += (_, _) => UpdateActionStates();
+        if (offlinePreview)
+        {
+            methods = new SignInMethods(Google: true, Email: true);
+            status.Text = T("Pilot sign-in ready. Use your own Google account to enable cloud transcription and Imba Brain with app credits under your session.",
+                            "Acceso piloto listo. Usa tu propia cuenta de Google para activar transcripción en la nube e Imba Brain con créditos de la app bajo tu sesión.");
+            Render();
+            return;
+        }
         Render();
         Loaded += async (_, _) => await Run(async () => { if (session != null) await Refresh(); else { methods = await client.Methods(); Render(); } });
     }

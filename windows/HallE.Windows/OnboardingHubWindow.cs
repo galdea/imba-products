@@ -70,7 +70,7 @@ internal sealed class OnboardingHubWindow : Window
     private bool _hasLoadedStatus;
     private bool _showExampleDrawer;
 
-    public OnboardingHubWindow(LibraryStore library)
+    public OnboardingHubWindow(LibraryStore library, bool offlinePreview = false)
     {
         _library = library;
         _origin = typeof(OnboardingHubWindow).Assembly
@@ -90,6 +90,12 @@ internal sealed class OnboardingHubWindow : Window
 
         Content = new ScrollViewer { Content = _rootPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Closed += (_, _) => _client.Dispose();
+        if (offlinePreview)
+        {
+            _hasLoadedStatus = true;
+            Render();
+            return;
+        }
         Loaded += async (_, _) => await RefreshAllAsync();
         Activated += async (_, _) =>
         {

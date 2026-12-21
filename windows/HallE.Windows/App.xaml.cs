@@ -155,12 +155,18 @@ public partial class App : Application
             await window.VerifySmokeWelcomeAsync();
             await window.VerifySmokeMeetingRefreshAsync();
             window.VerifySmokeThemeContrast();
+            string[] galleryFiles = [];
+            if (string.Equals(Path.GetFileNameWithoutExtension(resultPath), "installed-startup", StringComparison.OrdinalIgnoreCase))
+            {
+                var galleryDir = Path.Combine(Path.GetDirectoryName(resultPath)!, "gallery");
+                galleryFiles = await window.CaptureAtlasSmokeGalleryAsync(galleryDir);
+            }
             var metadata = typeof(AccountWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
                 .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "AccountOrigin");
             if (metadata.Value != "https://halle-account.hall-e-production.workers.dev")
                 throw new InvalidOperationException("Unexpected account service in packaged Windows app.");
             // Construct the account view without showing it. Loaded would contact the service.
-            var account = new AccountWindow(new HallE.Core.LibraryStore(_smokeStorageRoot!));
+            var account = new AccountWindow(new HallE.Core.LibraryStore(_smokeStorageRoot!), offlinePreview: true);
             account.Close();
             // Yield once so the real WPF window reaches the dispatcher/render queue before success is recorded.
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -186,6 +192,7 @@ public partial class App : Application
                 meetingRefreshVerified = true,
                 accountConfigured = true,
                 themeContrastVerified = true,
+                atlasGalleryCount = galleryFiles.Length,
                 isolatedStorage = true,
                 recordedAudio = false,
                 cloudRequested = false

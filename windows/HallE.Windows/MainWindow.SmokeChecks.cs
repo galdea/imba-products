@@ -1,9 +1,12 @@
 using HallE.Core;
 using HallE.Windows.UI;
 using NAudio.Wave;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace HallE.Windows;
 
@@ -27,18 +30,15 @@ public partial class MainWindow
             throw new InvalidOperationException("Welcome did not persist a clean, idle local library.");
     }
 
-    // Exercise the real meeting view using synthetic data in smoke-test storage.
-    // This never activates an audio device or a cloud transcription provider.
     internal async Task VerifySmokeMeetingRefreshAsync()
     {
         if (!_smokeMode) throw new InvalidOperationException("This check requires isolated smoke-test storage.");
         var meeting = _library.CreateMeeting("Installation check", null, "en-US", CaptureMode.Microphone);
         _library.UpdateMeeting(meeting.Id, fresh => fresh with { Status = "recording" });
-        await RefreshMeetingsAsync(meeting.Id);
+        await OpenMeetingDetailAsync(meeting);
         if (PlayPauseButton.IsEnabled || TranscribeButton.IsEnabled)
             throw new InvalidOperationException("An active recording must not be playable or transcribable.");
 
-        // Generate a silent fixture, not a captured recording.
         using (var writer = new WaveFileWriter(_library.GetAudioPath(meeting.Id), new WaveFormat(48000, 16, 1)))
             writer.Write(new byte[9600], 0, 9600);
         _library.UpdateMeeting(meeting.Id, fresh => fresh with { Status = "ready", DurationSeconds = 0.1 });
@@ -66,14 +66,253 @@ public partial class MainWindow
             throw new InvalidOperationException("A repeated meeting refresh lost the current notes.");
     }
 
-    // Text pairs need 4.5:1; interactive edges (field borders, focus ring,
-    // selection accent) need 3:1 against the card and window they sit on.
-    // Focus and selection are measured against the surrounding surface, not the
-    // control's own fill: the focus ring is drawn outside the button.
+    /// <summary>
+    /// Seeds synthetic Atlas data (zero personal info, zero devices, zero network),
+    /// exercises every Atlas view and action, and captures real WPF PNG screenshots.
+    /// </summary>
+    internal async Task<string[]> CaptureAtlasSmokeGalleryAsync(string galleryDir)
+    {
+        if (!_smokeMode) throw new InvalidOperationException("Gallery capture requires isolated smoke-test storage.");
+        Directory.CreateDirectory(galleryDir);
+        var captured = new List<string>();
+        var app = Application.Current;
+        var originalTheme = ThemeManager.Current;
+
+        async Task CaptureCurrentAsync(string fileName)
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            UpdateLayout();
+            var content = (FrameworkElement)Content;
+            var w = Math.Max(1, (int)Math.Ceiling(content.ActualWidth));
+            var h = Math.Max(1, (int)Math.Ceiling(content.ActualHeight));
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(content);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            var path = Path.Combine(galleryDir, fileName);
+            using (var fs = File.Create(path)) enc.Save(fs);
+            captured.Add(fileName);
+        }
+
+        async Task CaptureWindowAsync(Window wnd, string fileName, double width, double height)
+        {
+            wnd.Width = width;
+            wnd.Height = height;
+            wnd.WindowStartupLocation = WindowStartupLocation.Manual;
+            wnd.Left = -32000;
+            wnd.Top = -32000;
+            wnd.ShowActivated = false;
+            wnd.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            wnd.UpdateLayout();
+            var root = (FrameworkElement)wnd.Content;
+            var w = Math.Max(1, (int)Math.Ceiling(root.ActualWidth > 0 ? root.ActualWidth : width));
+            var h = Math.Max(1, (int)Math.Ceiling(root.ActualHeight > 0 ? root.ActualHeight : height));
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(root);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            var path = Path.Combine(galleryDir, fileName);
+            using (var fs = File.Create(path)) enc.Save(fs);
+            wnd.Close();
+            captured.Add(fileName);
+        }
+
+        try
+        {
+            // Seed synthetic workspace projects, areas, meetings, notes, transcripts & links
+            var now = DateTimeOffset.UtcNow;
+            var pAtlas = _library.CreateProject("Atlas Windows");
+            var pPilot = _library.CreateProject("Pilot Rollout");
+            var pDesign = _library.CreateProject("Design System");
+            var pResearch = _library.CreateProject("Field Research");
+            var pArchive = _library.CreateProject("Legacy Notes");
+
+            _atlas.AddArea("Product");
+            _atlas.AddArea("Operations");
+            _atlas.SetArea(pAtlas.Id, "Product");
+            _atlas.SetArea(pDesign.Id, "Product");
+            _atlas.SetArea(pPilot.Id, "Operations");
+            _atlas.SetArea(pResearch.Id, "Operations");
+            _atlas.SetPhrase(pAtlas.Id, "Unified desktop workspace with macOS Atlas parity and local-first privacy.");
+            _atlas.SetPhrase(pPilot.Id, "Closed pilot onboarding and session-scoped cloud credits.");
+            _atlas.ConfirmConnection(pAtlas.Id, pDesign.Id);
+
+            var m1 = _library.CreateMeeting("Weekly Atlas sync", pAtlas.Id, "en-US", CaptureMode.MicrophoneAndSystem);
+            using (var writer = new WaveFileWriter(_library.GetAudioPath(m1.Id), new WaveFormat(48000, 16, 1)))
+                writer.Write(new byte[9600], 0, 9600);
+            _library.UpdateMeeting(m1.Id, f => f with { CreatedUtc = now.AddHours(-3), DurationSeconds = 1920, Status = "ready", TranscriptProvider = "ElevenLabs · Imba account" });
+            _library.SaveNotes(m1.Id,
+                "Decision: align Windows top bar and orbit canvas with macOS Atlas.\n" +
+                "Next step: verify Pilot Rollout accessibility in Dark, Light, and High Contrast.\n" +
+                "Action: keep private notes local unless explicitly shared.");
+            _library.SaveTranscript(m1.Id,
+                "Speaker 1: Let us review the Atlas Windows layout against macOS.\n" +
+                "Speaker 2: The orbit rings and compact top bar match Design System tokens cleanly.\n" +
+                "Speaker 1: Pilot Rollout users can sign in with Google and use app credits under their own session.");
+
+            var m2 = _library.CreateMeeting("Pilot feedback session", pPilot.Id, "es-CL", CaptureMode.MicrophoneAndSystem);
+            _library.UpdateMeeting(m2.Id, f => f with { CreatedUtc = now.AddDays(-4), DurationSeconds = 1380, Status = "ready" });
+            _library.SaveNotes(m2.Id, "Acordado: revisar permisos de micrófono y flujo de importación.");
+            _library.SaveTranscript(m2.Id, "Hablante 1: Probamos la búsqueda global y funcionó sin retraso.");
+
+            var m3 = _library.CreateMeeting("Typography & contrast audit", pDesign.Id, "en-US", CaptureMode.Microphone);
+            _library.UpdateMeeting(m3.Id, f => f with { CreatedUtc = now.AddDays(-52), DurationSeconds = 960, Status = "ready" });
+            _library.SaveNotes(m3.Id, "Decision: 7px control radius and 1px hairlines across all panes.");
+
+            var m4 = _library.CreateMeeting("User interview notes", pResearch.Id, "en-US", CaptureMode.Microphone);
+            _library.UpdateMeeting(m4.Id, f => f with { CreatedUtc = now.AddDays(-75), DurationSeconds = 2100, Status = "ready" });
+
+            await RefreshProjectsAsync();
+            await RefreshMeetingsAsync(m1.Id);
+            await RefreshAtlasBoardAsync();
+
+            // 1. Welcome Light & Dark (temporarily show overlay for clean synthetic capture)
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            OnboardingOverlay.Visibility = Visibility.Visible;
+            await CaptureCurrentAsync("01-welcome-dark.png");
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            await CaptureCurrentAsync("01-welcome-light.png");
+            OnboardingOverlay.Visibility = Visibility.Collapsed;
+
+            // 2. Map (Orbit Dark, Light + Areas Dark)
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            OnAtlasProjectSelected(null);
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            AtlasMap.Kind = AtlasMapKind.Orbit;
+            await CaptureCurrentAsync("02-map-dark.png");
+
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            AtlasMap.Render();
+            await CaptureCurrentAsync("02-map-light.png");
+
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            AtlasMap.Kind = AtlasMapKind.Areas;
+            await CaptureCurrentAsync("02-map-areas-dark.png");
+            AtlasMap.Kind = AtlasMapKind.Orbit;
+
+            // 3. Catalogue (Dark & Light) + Global Search (Dark)
+            SetWorkspaceView(WorkspaceViewMode.Catalog);
+            await CaptureCurrentAsync("03-catalog-dark.png");
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            await CaptureCurrentAsync("03-catalog-light.png");
+
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            SearchTextBox.Text = "Pilot";
+            RenderGlobalSearch();
+            if (SearchResultsView.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Global search results view did not open.");
+            await CaptureCurrentAsync("03-search-dark.png");
+            SearchTextBox.Text = "";
+            RenderGlobalSearch();
+
+            // 4. Project Sheet (Dark & Light)
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            OnAtlasProjectSelected(pAtlas.Id);
+            if (ProjectSheet.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Project sheet did not open on project selection.");
+            await CaptureCurrentAsync("04-project-dark.png");
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            AtlasMap.Render();
+            await CaptureCurrentAsync("04-project-light.png");
+            OnAtlasProjectSelected(null);
+
+            // 5. Library view (Dark)
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            SetWorkspaceView(WorkspaceViewMode.Library);
+            await CaptureCurrentAsync("05-library-dark.png");
+
+            // 6. Recording Prepared, Active, Paused (synthetic UI state, zero audio device)
+            OpenRecordingPrepView();
+            RecordTitleTextBox.Text = "Product review";
+            SelectProjectOption(RecordProjectComboBox, pAtlas.Id, preferAll: false);
+            await CaptureCurrentAsync("06-recording-prepared-dark.png");
+
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            _smokeSyntheticRecording = true;
+            _smokeSyntheticPaused = false;
+            RecordingTimerTextBlock.Text = "01:20";
+            RecordingStateTextBlock.Text = "Recording microphone + computer audio · Product review";
+            RecordingLevelProgressBar.Value = 62;
+            UpdateRecordingChrome();
+            await CaptureCurrentAsync("06-recording-active-dark.png");
+
+            _smokeSyntheticPaused = true;
+            RecordingStateTextBlock.Text = "Recording paused · Product review";
+            UpdateRecordingChrome();
+            await CaptureCurrentAsync("06-recording-paused-dark.png");
+
+            _smokeSyntheticRecording = false;
+            _smokeSyntheticPaused = false;
+            RecordingLevelProgressBar.Value = 0;
+            UpdateRecordingChrome();
+
+            // 7. Meeting Detail + Notes (Dark & Light)
+            await OpenMeetingDetailAsync(m1);
+            MeetingDetailsTabControl.SelectedIndex = 0;
+            await CaptureCurrentAsync("07-meeting-detail-notes-dark.png");
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            await CaptureCurrentAsync("07-meeting-detail-notes-light.png");
+
+            // 8. Meeting Transcript (Dark)
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            MeetingDetailsTabControl.SelectedIndex = 1;
+            await CaptureCurrentAsync("08-meeting-transcript-dark.png");
+
+            // 9. Imba Brain (Meeting tab + Workspace view)
+            MeetingDetailsTabControl.SelectedIndex = 2;
+            RenderMeetingBrain(m1);
+            await CaptureCurrentAsync("09-imba-brain-dark.png");
+
+            // 10. Account window (offline synthetic preview, zero network)
+            var accountWin = new AccountWindow(_library, null, offlinePreview: true);
+            await CaptureWindowAsync(accountWin, "10-account-dark.png", 720, 680);
+
+            // 11. Import history / OnboardingHubWindow (offline synthetic preview, zero network)
+            var importWin = new OnboardingHubWindow(_library, offlinePreview: true);
+            await CaptureWindowAsync(importWin, "11-import-dark.png", 760, 680);
+
+            // 12. Settings window (Dark & Light)
+            var settingsDark = new SettingsWindow(_library, _credentials, _transcriptionService);
+            await CaptureWindowAsync(settingsDark, "12-settings-dark.png", 740, 720);
+            ThemeManager.Apply(app, AppTheme.GrafitoLight);
+            var settingsLight = new SettingsWindow(_library, _credentials, _transcriptionService);
+            await CaptureWindowAsync(settingsLight, "12-settings-light.png", 740, 720);
+
+            // 13. Compact viewport (1000x620, Dark)
+            ThemeManager.Apply(app, AppTheme.GrafitoDark);
+            var origW = Width;
+            var origH = Height;
+            Width = 1000;
+            Height = 620;
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            AtlasMap.Kind = AtlasMapKind.Orbit;
+            OnAtlasProjectSelected(pAtlas.Id);
+            await CaptureCurrentAsync("13-compact-dark.png");
+            OnAtlasProjectSelected(null);
+            Width = origW;
+            Height = origH;
+
+            // Leave flagship Atlas Map (Dark) active for installed-startup.png
+            SetWorkspaceView(WorkspaceViewMode.Map);
+            AtlasMap.Kind = AtlasMapKind.Orbit;
+            AtlasMap.Render();
+            return captured.ToArray();
+        }
+        finally
+        {
+            _smokeSyntheticRecording = false;
+            _smokeSyntheticPaused = false;
+            UpdateRecordingChrome();
+            ThemeManager.Apply(app, originalTheme);
+            UpdateLayout();
+        }
+    }
+
     private static readonly (string Foreground, string Background)[] SmokeTextPairs =
     [
-        ("TextBrush", "BackgroundBrush"), ("TextBrush", "PanelBrush"), ("TextBrush", "PanelRaisedBrush"),
-        ("MutedTextBrush", "BackgroundBrush"), ("MutedTextBrush", "PanelBrush"), ("MutedTextBrush", "PanelRaisedBrush"),
+        ("TextBrush", "BackgroundBrush"), ("TextBrush", "TopBarBrush"), ("TextBrush", "PanelBrush"), ("TextBrush", "PanelRaisedBrush"),
+        ("MutedTextBrush", "BackgroundBrush"), ("MutedTextBrush", "TopBarBrush"), ("MutedTextBrush", "PanelBrush"), ("MutedTextBrush", "PanelRaisedBrush"),
         ("InkBrush", "PaperBrush"), ("DangerBrush", "PanelBrush"), ("DangerBrush", "BackgroundBrush"),
         ("DangerBrush", "DangerBackgroundBrush"), ("WarningBrush", "WarningBackgroundBrush")
     ];
@@ -90,9 +329,9 @@ public partial class MainWindow
         if (!_smokeMode) throw new InvalidOperationException("This check requires isolated smoke-test storage.");
         var app = Application.Current;
         var original = ThemeManager.Current;
+        var originalView = _viewMode;
         try
         {
-            // Walk all three palettes, then restore the one Windows asked for.
             foreach (var theme in new[] { AppTheme.GrafitoDark, AppTheme.GrafitoLight, AppTheme.HighContrast })
             {
                 VerifySmokePalette(theme, ThemeManager.ColorsFor(theme));
@@ -103,6 +342,7 @@ public partial class MainWindow
         finally
         {
             ThemeManager.Apply(app, original);
+            SetWorkspaceView(originalView);
             UpdateLayout();
         }
     }
@@ -128,12 +368,10 @@ public partial class MainWindow
 
     private void VerifySmokeRenderedContrast(AppTheme theme)
     {
+        SetWorkspaceView(WorkspaceViewMode.MeetingDetail);
         UpdateLayout();
 
-        // Inspect the rendered label, not just the control's Foreground: an
-        // implicit TextBlock style can override the foreground inside a template.
-        VerifySmokeLabelContrast(this, "Imba Context", Background, theme);
-        foreach (var button in new[] { TranscribeButton, OpenLibraryButton, DeleteAudioButton })
+        foreach (var button in new[] { NewProjectButton, TranscribeButton, DeleteAudioButton })
         {
             if (button.Template.FindName("Border", button) is not Border border)
                 throw new InvalidOperationException("The button template did not render its background.");

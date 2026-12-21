@@ -3,239 +3,355 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:ui="clr-namespace:HallE.Windows.UI"
         mc:Ignorable="d"
         Style="{StaticResource {x:Type Window}}"
         Title="Imba Context"
         Width="1280"
         Height="820"
-        MinWidth="1020"
-        MinHeight="540"
+        MinWidth="1000"
+        MinHeight="580"
         WindowStartupLocation="CenterScreen"
+        KeyDown="MainWindow_KeyDown"
         Closing="MainWindow_Closing"
         Loaded="MainWindow_Loaded">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="68" />
+            <RowDefinition Height="52" />
+            <RowDefinition Height="1" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="34" />
+            <RowDefinition Height="1" />
+            <RowDefinition Height="28" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}">
-            <Grid Margin="20,0">
+        <!-- Atlas Compact Top Bar (matches macOS AtlasShell.swift) -->
+        <Border Grid.Row="0" Background="{DynamicResource TopBarBrush}" Padding="16,0">
+            <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Image Width="36" Height="36" Source="Assets/imba-context.png" Stretch="Uniform" VerticalAlignment="Center"
-                       AutomationProperties.Name="Imba Context logo" />
-                <TextBlock Grid.Column="1" Text="Imba Context" FontWeight="SemiBold" FontSize="21"
-                           VerticalAlignment="Center" Margin="11,0,0,0" />
-
-                <StackPanel Grid.Column="3" Orientation="Horizontal">
-                <Button Content="Import history" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnboardingHubButton_Click" />
-                <Button Content="Account" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="AccountButton_Click" />
-                <Button x:Name="OpenLibraryButton" Content="Open library folder" Style="{StaticResource SecondaryButton}"
-                        Margin="0,0,8,0" Click="OpenLibraryButton_Click" AutomationProperties.Name="Open Imba Context library folder" />
+                <!-- IMBA vector wordmark -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,16,0">
+                    <ui:ImbaWordmark x:Name="TopWordmark" Width="62" Height="26" AutomationProperties.Name="IMBA" />
+                    <TextBlock x:Name="BrandFallbackLabel" Text="Imba Context" Visibility="Collapsed" />
                 </StackPanel>
-                <Button x:Name="SettingsButton" Grid.Column="4" Content="Settings" Style="{StaticResource SecondaryButton}"
-                        Click="SettingsButton_Click" AutomationProperties.Name="Open Imba Context settings" />
+
+                <!-- Map | Catalogue segmented control -->
+                <Border Grid.Column="1" Background="{DynamicResource FieldBrush}" CornerRadius="7" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="NavMapButton" Content="Map" Style="{StaticResource SegmentedButtonActive}"
+                                Click="NavMapButton_Click" AutomationProperties.Name="Map view" />
+                        <Button x:Name="NavCatalogButton" Content="Catalogue" Style="{StaticResource SegmentedButton}" Margin="2,0,0,0"
+                                Click="NavCatalogButton_Click" AutomationProperties.Name="Catalogue view" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Right utility & action cluster -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Search everything field -->
+                    <Grid Width="206" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <TextBox x:Name="SearchTextBox" Padding="28,4,24,4" MinHeight="28" FontSize="12.5"
+                                 TextChanged="SearchTextBox_TextChanged"
+                                 AutomationProperties.Name="Search everything"
+                                 ToolTip="Search meetings, transcripts, projects and notes (Ctrl+F)" />
+                        <TextBlock Text="⌕" FontSize="13" Foreground="{DynamicResource FaintTextBrush}"
+                                   Margin="9,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+                        <TextBlock x:Name="SearchPlaceholder" Text="Search everything" FontSize="12.5"
+                                   Foreground="{DynamicResource FaintTextBrush}" Margin="28,0,8,0"
+                                   VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+                        <Button x:Name="ClearSearchButton" Content="✕" Style="{StaticResource GhostButton}"
+                                MinHeight="20" Padding="4,0" FontSize="10" Visibility="Collapsed"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                Click="ClearSearchButton_Click" AutomationProperties.Name="Clear search" />
+                    </Grid>
+
+                    <!-- Library / Inbox tray button with count -->
+                    <Button x:Name="NavLibraryButton" Style="{StaticResource GhostButton}" MinHeight="28" Padding="9,0" Margin="0,0,6,0"
+                            Click="NavLibraryButton_Click" ToolTip="Library and recordings without a project"
+                            AutomationProperties.Name="Open library">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="▤" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LibraryCountTextBlock" Text="0" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Contextual Recording Control (matches AtlasShell.swift + IMBA-UI.md) -->
+                    <Button x:Name="PrepareRecordButton" Style="{StaticResource SecondaryButton}" MinHeight="28" Padding="10,0" Margin="0,0,6,0"
+                            Click="PrepareRecordButton_Click" ToolTip="Prepare a new recording"
+                            AutomationProperties.Name="Record">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource RecordRedBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Record" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="PauseRecordingButton" Style="{StaticResource SecondaryButton}" MinHeight="28" Padding="9,0" Margin="0,0,6,0"
+                            Visibility="Collapsed" Content="❚❚" Click="PauseRecordingButton_Click"
+                            ToolTip="Pause or resume recording" AutomationProperties.Name="Pause recording" />
+
+                    <Button x:Name="StopRecordingButton" Style="{StaticResource SecondaryButton}" MinHeight="28" Padding="10,0" Margin="0,0,6,0"
+                            Visibility="Collapsed" IsEnabled="False" Click="StopRecordingButton_Click"
+                            ToolTip="Stop recording" AutomationProperties.Name="Stop recording">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="9" Height="9" CornerRadius="2" Background="{DynamicResource RecordRedBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RecordingTimerTextBlock" Text="00:00" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- More menu (Library, Imba Brain, Import, Account, Open folder, Settings) -->
+                    <Button x:Name="MoreMenuButton" Style="{StaticResource GhostButton}" MinHeight="28" Padding="8,0" Margin="0,0,8,0"
+                            Content="⋯" FontSize="16" Click="MoreMenuButton_Click" ToolTip="More options"
+                            AutomationProperties.Name="More options">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="MoreContextMenu">
+                                <MenuItem Header="Library" Click="NavLibraryButton_Click" />
+                                <MenuItem Header="Imba Brain" Click="OpenImbaBrainMenu_Click" />
+                                <Separator />
+                                <MenuItem Header="Import history…" Click="OnboardingHubButton_Click" />
+                                <MenuItem Header="Account…" Click="AccountButton_Click" />
+                                <MenuItem x:Name="OpenLibraryMenuItem" Header="Open library folder" Click="OpenLibraryButton_Click" />
+                                <Separator />
+                                <MenuItem x:Name="SettingsMenuItem" Header="Settings…" Click="SettingsButton_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+
+                    <!-- Primary CTA: + New project -->
+                    <Button x:Name="NewProjectButton" Content="+ New project" MinHeight="28" Padding="12,0"
+                            Click="NewProjectButton_Click" AutomationProperties.Name="Create a new project" />
+                </StackPanel>
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" Margin="18">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="315" MinWidth="265" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" MinWidth="610" />
-            </Grid.ColumnDefinitions>
+        <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
 
-            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="14">
+        <!-- Contextual Active/Paused Recording & Silence Banner (only visible during capture) -->
+        <StackPanel Grid.Row="2">
+            <Border x:Name="ActiveRecordingStrip" Background="{DynamicResource TopBarBrush}"
+                    BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1"
+                    Padding="18,8" Visibility="Collapsed">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="180" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="LivePulseDot" Width="8" Height="8" Fill="{DynamicResource RecordRedBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="RecordingStateTextBlock" Text="Recording" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel x:Name="RecordingLevelPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <TextBlock Text="Level" FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <ProgressBar x:Name="RecordingLevelProgressBar" Width="110" Minimum="0" Maximum="100" Value="0"
+                                     VerticalAlignment="Center" AutomationProperties.Name="Microphone input level" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-                    <TextBlock Text="Library" FontSize="19" FontWeight="SemiBold" Margin="4,0,0,12" />
+            <Border x:Name="SilenceNoticeBorder" Style="{StaticResource NoticeBorder}" Margin="16,8,16,0"
+                    Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SilenceNoticeTextBlock" Foreground="{DynamicResource WarningBrush}" FontSize="12" VerticalAlignment="Center"
+                               Text="No microphone activity for a while. Still in the meeting? Recording continues." />
+                    <Button Grid.Column="1" Content="Keep recording" Style="{StaticResource SecondaryButton}" Margin="12,0,0,0"
+                            Click="SilenceKeepRecordingButton_Click" AutomationProperties.Name="Dismiss and keep recording" />
+                </Grid>
+            </Border>
+        </StackPanel>
 
-                    <TextBox x:Name="SearchTextBox" Grid.Row="1" Margin="0,0,0,9" TextChanged="SearchTextBox_TextChanged"
-                             AutomationProperties.Name="Search meetings" ToolTip="Search meeting titles, notes and transcripts" />
+        <!-- Main Workspace Content Host -->
+        <Grid Grid.Row="3" Background="{DynamicResource BackgroundBrush}">
+            <!-- 1. Workspace Canvas (Map or Catalogue) + optional Project Sheet sidebar -->
+            <Grid x:Name="WorkspaceCanvasGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                    <ComboBox x:Name="ProjectFilterComboBox" Grid.Row="2" Margin="0,0,0,10"
-                              SelectionChanged="ProjectFilterComboBox_SelectionChanged"
-                              AutomationProperties.Name="Filter meetings by project" />
+                <ui:AtlasMapControl x:Name="AtlasMap" Grid.Column="0" />
+                <ui:AtlasCatalogControl x:Name="AtlasCatalog" Grid.Column="0" Visibility="Collapsed" />
+                <ui:AtlasProjectSheetControl x:Name="ProjectSheet" Grid.Column="1" Visibility="Collapsed" />
+            </Grid>
 
-                    <ListBox x:Name="MeetingsListBox" Grid.Row="3" SelectionChanged="MeetingsListBox_SelectionChanged"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             AutomationProperties.Name="Meeting library">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Padding="11" CornerRadius="16" Background="Transparent">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock Text="{Binding Meeting.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                        <TextBlock Grid.Row="1" Text="{Binding ProjectName}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
-                                        <Grid Grid.Row="2" Margin="0,5,0,0">
+            <!-- 2. Global Search Results View (matches WorkspaceSearchResultsView) -->
+            <ScrollViewer x:Name="SearchResultsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="{DynamicResource BackgroundBrush}">
+                <StackPanel MaxWidth="760" Margin="24,20,24,28" HorizontalAlignment="Stretch">
+                    <TextBlock x:Name="SearchSummaryTextBlock" Text="Search results" FontSize="12" Foreground="{DynamicResource FaintTextBrush}" Margin="0,0,0,14" />
+                    <StackPanel x:Name="SearchResultsHost" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 3. Library View (All meetings & recordings without a project) -->
+            <Grid x:Name="LibraryView" Visibility="Collapsed" Background="{DynamicResource BackgroundBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="1" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="20,12">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ComboBox x:Name="ProjectFilterComboBox" MinWidth="170" Margin="0,0,8,0"
+                                  SelectionChanged="ProjectFilterComboBox_SelectionChanged"
+                                  AutomationProperties.Name="Filter meetings by project" />
+                        <Button x:Name="OpenLibraryButton" Content="Open library folder" Style="{StaticResource SecondaryButton}"
+                                Click="OpenLibraryButton_Click" AutomationProperties.Name="Open Imba Context library folder" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="← Map" Style="{StaticResource GhostButton}" Margin="0,0,10,0" Click="NavMapButton_Click" />
+                        <TextBlock Text="Library" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+                <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="860" Margin="20,14,20,24">
+                        <ListBox x:Name="MeetingsListBox" SelectionChanged="MeetingsListBox_SelectionChanged"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 AutomationProperties.Name="Meeting library">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="12,10" Background="Transparent">
+                                        <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Meeting.DisplayDate}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
-                                                <Ellipse x:Name="AttentionDot" Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center"
-                                                         Fill="{DynamicResource DangerBrush}" Visibility="Collapsed" />
-                                                <TextBlock x:Name="StatusText" Text="{Binding StatusLabel}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Meeting.Title}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock Text="{Binding ProjectName}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="14,0,0,0">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <Ellipse x:Name="AttentionDot" Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                             Fill="{DynamicResource DangerBrush}" Visibility="Collapsed" />
+                                                    <TextBlock x:Name="StatusText" Text="{Binding StatusLabel}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Meeting.DisplayDate}" Foreground="{DynamicResource FaintTextBrush}" FontSize="11.5" HorizontalAlignment="Right" Margin="0,2,0,0" />
                                             </StackPanel>
                                         </Grid>
-                                    </Grid>
-                                </Border>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
-                                        <Setter TargetName="AttentionDot" Property="Visibility" Value="Visible" />
-                                        <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource DangerBrush}" />
-                                        <Setter TargetName="StatusText" Property="FontWeight" Value="SemiBold" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-            </Border>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                            <Setter TargetName="AttentionDot" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                            <Setter TargetName="StatusText" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
 
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
-                    <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="New recording" FontSize="19" FontWeight="SemiBold" />
-                                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                    <TextBlock x:Name="RecordingTimerTextBlock" Text="00:00:00" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Right"
-                                               Visibility="Collapsed" AutomationProperties.Name="Recording time" />
-                                    <TextBlock x:Name="RecordingStateTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Right" />
+            <!-- 4. Recording Prepared Sheet (contextual, opened only when clicking Record) -->
+            <Grid x:Name="RecordingPrepView" Visibility="Collapsed" Background="{DynamicResource BackgroundBrush}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Border Style="{StaticResource CardBorder}" MaxWidth="620" Margin="24,28" Padding="24" VerticalAlignment="Top">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,16">
+                                <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource GhostButton}"
+                                        Click="CloseRecordingPrepButton_Click" AutomationProperties.Name="Close recording setup" />
+                                <StackPanel>
+                                    <TextBlock Text="NEW RECORDING" Style="{StaticResource AtlasSectionLabel}" />
+                                    <TextBlock Text="Prepare recording" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0" />
                                 </StackPanel>
-                            </Grid>
+                            </DockPanel>
 
-                            <Grid Grid.Row="1" Margin="0,16,0,0">
+                            <Grid Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
                                     <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="Title" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBlock Text="Title" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,5" />
                                     <TextBox x:Name="RecordTitleTextBox" MaxLength="160" AutomationProperties.Name="Recording title" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Project" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBlock Text="Project" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,5" />
                                     <ComboBox x:Name="RecordProjectComboBox" AutomationProperties.Name="Project for new recording" />
                                 </StackPanel>
-                                <Button Grid.Column="3" Content="New project" Style="{StaticResource SecondaryButton}" Margin="8,19,0,0"
-                                        Click="NewProjectButton_Click" AutomationProperties.Name="Create a new project" />
                             </Grid>
 
-                            <Grid Grid.Row="2" Margin="0,13,0,0">
+                            <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="14" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="Microphone" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBlock Text="Microphone" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,5" />
                                     <ComboBox x:Name="MicrophoneComboBox" AutomationProperties.Name="Microphone device" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Capture" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,5" />
+                                    <TextBlock Text="Capture source" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,6" />
                                     <RadioButton x:Name="MicrophoneOnlyRadio" Content="Microphone only" GroupName="CaptureMode"
                                                  Checked="CaptureModeRadio_Checked"
                                                  AutomationProperties.Name="Capture microphone only" />
-                                    <RadioButton x:Name="SystemAudioRadio" Content="Microphone + all computer audio" GroupName="CaptureMode" IsChecked="True" Margin="0,7,0,0"
+                                    <RadioButton x:Name="SystemAudioRadio" Content="Microphone + computer audio" GroupName="CaptureMode" IsChecked="True" Margin="0,7,0,0"
                                                  Checked="CaptureModeRadio_Checked"
                                                  AutomationProperties.Name="Capture microphone and all computer audio" />
                                 </StackPanel>
                             </Grid>
 
-                            <Border x:Name="SystemAudioWarningBorder" Grid.Row="3" Style="{StaticResource NoticeBorder}"
-                                    Margin="0,12,0,0" Visibility="Visible">
+                            <Border x:Name="SystemAudioWarningBorder" Style="{StaticResource NoticeBorder}" Margin="0,14,0,0" Visibility="Visible">
                                 <TextBlock Foreground="{DynamicResource WarningBrush}" FontSize="12"
-                                           Text="Records your microphone and computer audio (including calls on wired or Bluetooth headsets). If you do not want system sounds recorded, choose Microphone only before you start recording." />
+                                           Text="Records your microphone and computer audio (including calls on wired or Bluetooth headsets). Choose Microphone only if you do not want system sounds captured." />
                             </Border>
 
-                            <Grid Grid.Row="4" Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel x:Name="RecordingLevelPanel" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
-                                    <TextBlock Text="Input level" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
-                                    <ProgressBar x:Name="RecordingLevelProgressBar" Minimum="0" Maximum="100" Value="0"
-                                                 AutomationProperties.Name="Microphone input level" />
-                                </StackPanel>
-                                <!-- One slot: Start while idle, Stop while a capture session exists. -->
-                                <Button x:Name="StartRecordingButton" Grid.Column="2" Content="Start recording"
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                                <Button Content="Cancel" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
+                                        Click="CloseRecordingPrepButton_Click" />
+                                <Button x:Name="StartRecordingButton" Content="Start recording"
                                         Click="StartRecordingButton_Click" AutomationProperties.Name="Start recording" />
-                                <Button x:Name="StopRecordingButton" Grid.Column="2" Content="Stop recording" Style="{StaticResource DangerButton}" IsEnabled="False"
-                                        Visibility="Collapsed" Click="StopRecordingButton_Click" AutomationProperties.Name="Stop recording" />
-                                <Button x:Name="PauseRecordingButton" Grid.Column="3" Content="Pause" Margin="8,0,0,0"
-                                        Visibility="Collapsed" Click="PauseRecordingButton_Click" AutomationProperties.Name="Pause recording" />
-                            </Grid>
-
-                            <!-- Non-blocking silence reminder: never takes focus and never stops on its own. -->
-                            <Border x:Name="SilenceNoticeBorder" Grid.Row="5" Style="{StaticResource NoticeBorder}" Margin="0,12,0,0"
-                                    Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <!-- Stop recording above is the only stop action; the banner only dismisses. -->
-                                    <TextBlock x:Name="SilenceNoticeTextBlock" Foreground="{DynamicResource WarningBrush}" FontSize="12" VerticalAlignment="Center"
-                                               Text="No microphone activity for a while. Still in the meeting? Recording continues." />
-                                    <Button Grid.Column="1" Content="Keep recording" Style="{StaticResource SecondaryButton}" Margin="12,0,0,0"
-                                            Click="SilenceKeepRecordingButton_Click" AutomationProperties.Name="Dismiss and keep recording" />
-                                </Grid>
-                            </Border>
-                        </Grid>
+                            </StackPanel>
+                        </StackPanel>
                     </Border>
+                </ScrollViewer>
+            </Grid>
 
-                    <Border x:Name="MeetingDetailBorder" Style="{StaticResource CardBorder}" IsEnabled="False">
+            <!-- 5. Meeting Detail Page (Notes, Transcript, Imba Brain — centered MaxWidth=860) -->
+            <Grid x:Name="MeetingDetailView" Visibility="Collapsed" Background="{DynamicResource BackgroundBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="42" />
+                    <RowDefinition Height="1" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="14,0">
+                    <Button x:Name="DetailBackButton" DockPanel.Dock="Left" Content="← Back" Style="{StaticResource GhostButton}"
+                            VerticalAlignment="Center" Click="DetailBackButton_Click" AutomationProperties.Name="Back to workspace" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Export Markdown" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                                Click="ExportMarkdownButton_Click" AutomationProperties.Name="Export meeting notes and transcript as Markdown" />
+                        <Button Content="Open folder" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                                Click="OpenMeetingFolderButton_Click" AutomationProperties.Name="Open selected meeting folder" />
+                        <Button x:Name="DeleteAudioButton" Content="Delete audio" Style="{StaticResource DangerButton}"
+                                Click="DeleteAudioButton_Click" AutomationProperties.Name="Delete selected meeting audio" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0">
+                        <TextBlock x:Name="SelectedMeetingDateTextBlock" Text="Choose a meeting" FontSize="12.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text=" · " Foreground="{DynamicResource FaintTextBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SelectedMeetingStatusTextBlock" Text="" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+
+                <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Border x:Name="MeetingDetailBorder" MaxWidth="860" Margin="24,18,24,28" Padding="0" IsEnabled="False">
                         <StackPanel>
+                            <!-- Metadata row -->
                             <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="SelectedMeetingDateTextBlock" Text="Choose a meeting from the library" FontSize="13" />
-                                <TextBlock x:Name="SelectedMeetingStatusTextBlock" Grid.Column="1" Text="" Foreground="{DynamicResource MutedTextBrush}"
-                                           FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
-                            </Grid>
-
-                            <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
                                     <ColumnDefinition Width="12" />
@@ -243,20 +359,20 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="Meeting title" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBlock Text="MEETING TITLE" Style="{StaticResource AtlasSectionLabel}" Margin="0,0,0,5" />
                                     <TextBox x:Name="SelectedTitleTextBox" MaxLength="160" AutomationProperties.Name="Selected meeting title" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Project" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBlock Text="PROJECT" Style="{StaticResource AtlasSectionLabel}" Margin="0,0,0,5" />
                                     <ComboBox x:Name="SelectedProjectComboBox" AutomationProperties.Name="Selected meeting project" />
                                 </StackPanel>
-                                <Button Grid.Column="3" Content="Save" Style="{StaticResource SecondaryButton}" Margin="8,19,0,0"
+                                <Button Grid.Column="3" Content="Save" Style="{StaticResource SecondaryButton}" Margin="8,18,0,0"
                                         Click="SaveMeetingMetadataButton_Click" AutomationProperties.Name="Save meeting title and project" />
                             </Grid>
 
-                            <!-- Hidden entirely when the meeting has no audio file. -->
-                            <Border x:Name="PlaybackPanel" Background="{DynamicResource BackgroundBrush}" CornerRadius="16" Padding="11" Margin="0,14,0,0"
-                                    Visibility="Collapsed">
+                            <!-- Audio playback strip -->
+                            <Border x:Name="PlaybackPanel" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+                                    BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,14,0,0" Visibility="Collapsed">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
@@ -267,104 +383,128 @@
                                             AutomationProperties.Name="Play or pause meeting audio" />
                                     <ProgressBar x:Name="PlaybackProgressBar" Grid.Column="1" Minimum="0" Maximum="1" Value="0" Margin="12,0" VerticalAlignment="Center"
                                                  AutomationProperties.Name="Audio playback progress" />
-                                    <TextBlock x:Name="PlaybackTimeTextBlock" Grid.Column="2" Text="00:00 / 00:00" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="PlaybackTimeTextBlock" Grid.Column="2" Text="00:00 / 00:00" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" />
                                 </Grid>
                             </Border>
 
-                            <Grid Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox x:Name="TranscriptionProviderComboBox" Width="155" Margin="0,0,8,0"
-                                          AutomationProperties.Name="Transcription provider" />
-                                <Button x:Name="TranscribeButton" Grid.Column="1" Content="Transcribe" Click="TranscribeButton_Click"
-                                        AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}" />
-                                <StackPanel Grid.Column="2" Margin="12,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TranscriptionProgressTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
-                                    <ProgressBar x:Name="TranscriptionProgressBar" Margin="0,5,0,0" Visibility="Collapsed" IsIndeterminate="True"
-                                                 AutomationProperties.Name="Transcription progress" />
-                                </StackPanel>
-                                <Button x:Name="CancelTranscriptionButton" Grid.Column="1" Visibility="Collapsed" Content="Cancel" Style="{StaticResource SecondaryButton}" IsEnabled="False"
-                                        Click="CancelTranscriptionButton_Click" AutomationProperties.Name="Cancel transcription" />
-                            </Grid>
+                            <!-- Transcription bar -->
+                            <Border Background="{DynamicResource TopBarBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+                                    BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,12,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="TranscriptionProviderComboBox" Width="190" Margin="0,0,8,0"
+                                              AutomationProperties.Name="Transcription provider" />
+                                    <Button x:Name="TranscribeButton" Grid.Column="1" Content="Transcribe" Click="TranscribeButton_Click"
+                                            AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}" />
+                                    <Button x:Name="CancelTranscriptionButton" Grid.Column="1" Visibility="Collapsed" Content="Cancel" Style="{StaticResource SecondaryButton}" IsEnabled="False"
+                                            Click="CancelTranscriptionButton_Click" AutomationProperties.Name="Cancel transcription" />
+                                    <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TranscriptionProgressTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
+                                        <ProgressBar x:Name="TranscriptionProgressBar" Margin="0,5,0,0" Visibility="Collapsed" IsIndeterminate="True"
+                                                     AutomationProperties.Name="Transcription progress" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
                             <TextBlock x:Name="TranscriptionErrorTextBlock" Text="" Foreground="{DynamicResource DangerBrush}" FontSize="12" Margin="0,8,0,0" Visibility="Collapsed" />
 
-                            <TabControl x:Name="MeetingDetailsTabControl" Margin="0,15,0,0">
+                            <!-- Tabs: Notes | Transcript | Imba Brain -->
+                            <TabControl x:Name="MeetingDetailsTabControl" Margin="0,16,0,0" SelectionChanged="MeetingDetailsTabControl_SelectionChanged">
                                 <TabItem Header="Notes">
-                                    <Grid Margin="8">
+                                    <Grid Margin="0,6,0,0">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <TextBox x:Name="NotesTextBox" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
-                                                 MinHeight="220" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Disabled"
+                                                 MinHeight="260" Padding="12,10" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Disabled"
                                                  TextChanged="NotesTextBox_TextChanged" AutomationProperties.Name="Meeting notes" />
-                                        <TextBlock x:Name="NotesAutosaveTextBlock" Grid.Row="1" Text="" Foreground="{DynamicResource MutedTextBrush}"
-                                                   FontSize="12" HorizontalAlignment="Right" Margin="0,6,2,0" />
+                                        <TextBlock x:Name="NotesAutosaveTextBlock" Grid.Row="1" Text="" Foreground="{DynamicResource FaintTextBrush}"
+                                                   FontSize="11.5" HorizontalAlignment="Right" Margin="0,6,2,0" />
                                     </Grid>
                                 </TabItem>
                                 <TabItem Header="Transcript">
-                                    <Grid Margin="8">
+                                    <Grid Margin="0,6,0,0">
                                         <TextBox x:Name="TranscriptTextBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                                                 MinHeight="220" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Disabled"
+                                                 MinHeight="260" Padding="12,10" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Disabled"
                                                  AutomationProperties.Name="Meeting transcript" />
                                     </Grid>
                                 </TabItem>
+                                <TabItem Header="Imba Brain">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0,6,0,0" Padding="18">
+                                        <StackPanel x:Name="MeetingBrainHost" />
+                                    </Border>
+                                </TabItem>
                             </TabControl>
-
-                            <Grid Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Button Content="Export Markdown" Style="{StaticResource SecondaryButton}" Click="ExportMarkdownButton_Click"
-                                        AutomationProperties.Name="Export meeting notes and transcript as Markdown" />
-                                <Button Grid.Column="1" Content="Open meeting folder" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
-                                        Click="OpenMeetingFolderButton_Click" AutomationProperties.Name="Open selected meeting folder" />
-                                <Button x:Name="DeleteAudioButton" Grid.Column="3" Content="Delete audio" Style="{StaticResource DangerButton}"
-                                        Click="DeleteAudioButton_Click" AutomationProperties.Name="Delete selected meeting audio" />
-                            </Grid>
                         </StackPanel>
                     </Border>
-                </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- 6. Standalone Imba Brain Workspace View -->
+            <Grid x:Name="ImbaBrainView" Visibility="Collapsed" Background="{DynamicResource BackgroundBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="42" />
+                    <RowDefinition Height="1" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="14,0">
+                    <Button DockPanel.Dock="Left" Content="← Map" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Click="NavMapButton_Click" />
+                    <Button DockPanel.Dock="Right" Content="Account…" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Click="AccountButton_Click" />
+                    <TextBlock Text="Imba Brain" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0" />
+                </DockPanel>
+                <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                    <Border Style="{StaticResource CardBorder}" MaxWidth="780" Margin="24,20,24,28" Padding="22">
+                        <StackPanel x:Name="WorkspaceBrainHost" />
+                    </Border>
+                </ScrollViewer>
+            </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Background="{DynamicResource BackgroundBrush}">
-            <Grid Margin="18,0">
-                <TextBlock x:Name="StatusTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center"
+        <Border Grid.Row="4" Background="{DynamicResource HairlineBrush}" />
+
+        <!-- Quiet bottom status bar -->
+        <Border Grid.Row="5" Background="{DynamicResource TopBarBrush}" Padding="16,0">
+            <Grid>
+                <TextBlock x:Name="StatusTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="11.5" VerticalAlignment="Center"
                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
             </Grid>
         </Border>
 
-        <Border x:Name="OnboardingOverlay" Grid.RowSpan="3" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed"
+        <!-- Atlas Welcome Overlay (no giant cards, crisp 14px radius, IMBA vector wordmark) -->
+        <Border x:Name="OnboardingOverlay" Grid.RowSpan="6" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed"
                 Panel.ZIndex="20" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
                 AutomationProperties.LabeledBy="{Binding ElementName=OnboardingTitle}">
-            <Border Style="{StaticResource CardBorder}" MaxWidth="610" Margin="16" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineStrongBrush}"
+                    BorderThickness="1" CornerRadius="14" MaxWidth="540" Margin="20" Padding="0"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="28">
-                    <Image Width="64" Height="64" Source="Assets/imba-context.png" Stretch="Uniform" HorizontalAlignment="Left" />
-                    <TextBlock x:Name="OnboardingTitle" Text="Welcome to Imba Context" FontSize="27" FontWeight="SemiBold" Margin="0,16,0,7" />
-                    <TextBlock Text="You can record on this PC without an account. Recording starts only when you press Start recording."
-                               Foreground="{DynamicResource MutedTextBrush}" LineHeight="20" />
-                    <TextBlock Text="By default, recordings include your microphone and all computer audio. Choose Microphone only before recording to leave out other sounds. Your choice is saved."
-                               Margin="0,14,0,0" />
-                    <TextBlock Text="Have pilot access? Open Account, then sign in with your own Google account. You can also do this later."
-                               Margin="0,10,0,0" />
-                    <TextBlock Text="After you continue, use Import history for past meetings or Settings to configure transcription."
-                               Foreground="{DynamicResource MutedTextBrush}" Margin="0,10,0,0" />
-                    <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <Button x:Name="OnboardingAccount" Content="Open Account" Style="{StaticResource SecondaryButton}" Margin="0,8,8,0" Click="OnboardingAccountButton_Click" />
-                        <Button x:Name="OnboardingContinue" Content="Continue" IsDefault="True" Margin="0,8,0,0" Click="CompleteOnboardingButton_Click"
-                                AutomationProperties.HelpText="Continue to your library. Signing in is optional." />
-                    </WrapPanel>
-                </StackPanel>
+                    <StackPanel Margin="28">
+                        <ui:ImbaWordmark Width="76" Height="32" HorizontalAlignment="Left" />
+                        <TextBlock x:Name="OnboardingTitle" Text="Welcome to Imba Context" FontSize="22" FontWeight="SemiBold" Margin="0,16,0,8" />
+                        <TextBlock Text="Record a meeting once, find its transcript across your devices, and share only the project context you intend."
+                                   Foreground="{DynamicResource MutedTextBrush}" LineHeight="20" />
+                        <Border Background="{DynamicResource TopBarBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+                                BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="LOCAL FIRST · EXPLICIT CAPTURE" Style="{StaticResource AtlasSectionLabel}" Margin="0,0,0,6" />
+                                <TextBlock Text="Nothing records until you press Start recording. By default, recordings capture your microphone and computer audio; you can switch to Microphone only before starting."
+                                           FontSize="12.5" Foreground="{DynamicResource MutedTextBrush}" LineHeight="18" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Have pilot access? Sign in under Account with your own Google account to use cloud transcription and Imba Brain with app credits under your session."
+                                   FontSize="12.5" Foreground="{DynamicResource MutedTextBrush}" Margin="0,14,0,0" LineHeight="18" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                            <Button x:Name="OnboardingAccount" Content="Open Account" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnboardingAccountButton_Click" />
+                            <Button x:Name="OnboardingContinue" Content="Continue" IsDefault="True" Click="CompleteOnboardingButton_Click"
+                                    AutomationProperties.HelpText="Continue to Imba Context Atlas. Signing in is optional." />
+                        </StackPanel>
+                    </StackPanel>
                 </ScrollViewer>
             </Border>
         </Border>
