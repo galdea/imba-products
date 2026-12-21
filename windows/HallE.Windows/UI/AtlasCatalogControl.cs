@@ -81,13 +81,14 @@ public sealed class AtlasCatalogControl : Grid
 
         Children.Add(MakeHairline(1));
 
-        // Table Header
-        var headerHost = new Border { Padding = new Thickness(14, 0, 14, 0), Height = 32 };
+        // Table Header (aligned with 18px filter bar margin)
+        var headerHost = new Border { Padding = new Thickness(18, 0, 18, 0), Height = 32 };
         headerHost.SetResourceReference(Border.BackgroundProperty, "TopBarBrush");
-        _headerGrid = BuildTableColumnsGrid();
+        _headerGrid = BuildTableColumnsGrid(compact: false);
         headerHost.Child = _headerGrid;
         Grid.SetRow(headerHost, 2);
         Children.Add(headerHost);
+        SizeChanged += (_, _) => { RenderHeader(); RenderRows(); };
 
         Children.Add(MakeHairline(3));
 
@@ -141,15 +142,21 @@ public sealed class AtlasCatalogControl : Grid
         RenderRows();
     }
 
+    private bool IsCompactTable => ActualWidth > 0 && ActualWidth < 740;
+
     private void RenderHeader()
     {
+        var compact = IsCompactTable;
+        _headerGrid.ColumnDefinitions.Clear();
+        foreach (var cd in BuildTableColumnsGrid(compact).ColumnDefinitions.ToArray())
+            _headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = cd.Width });
         _headerGrid.Children.Clear();
         AddHeaderButton("PROJECT", SortColumn.Name, 0, numeric: false);
-        AddHeaderButton("AREA", SortColumn.Area, 1, numeric: false);
-        AddHeaderButton("MEETINGS", SortColumn.Meetings, 2, numeric: true);
-        AddHeaderButton("TRANSCRIPTS", SortColumn.Transcripts, 3, numeric: true);
-        AddHeaderButton("NOTES", SortColumn.Notes, 4, numeric: true);
-        AddHeaderButton("LAST ACTIVITY", SortColumn.Last, 5, numeric: false);
+        if (!compact) AddHeaderButton("AREA", SortColumn.Area, 1, numeric: false);
+        AddHeaderButton("MEETINGS", SortColumn.Meetings, compact ? 1 : 2, numeric: true);
+        if (!compact) AddHeaderButton("TRANSCRIPTS", SortColumn.Transcripts, 3, numeric: true);
+        if (!compact) AddHeaderButton("NOTES", SortColumn.Notes, 4, numeric: true);
+        AddHeaderButton("LAST ACTIVITY", SortColumn.Last, compact ? 2 : 5, numeric: false);
     }
 
     private void AddHeaderButton(string label, SortColumn col, int columnIndex, bool numeric)
@@ -228,10 +235,11 @@ public sealed class AtlasCatalogControl : Grid
         foreach (var project in rows)
         {
             var selected = string.Equals(_selectedProjectId, project.Id, StringComparison.Ordinal);
+            var compact = IsCompactTable;
             var rowBorder = new Border
             {
                 Height = 40,
-                Padding = new Thickness(14, 0, 14, 0),
+                Padding = new Thickness(18, 0, 18, 0),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Cursor = Cursors.Hand
             };
@@ -247,15 +255,15 @@ public sealed class AtlasCatalogControl : Grid
             };
             rowBorder.MouseLeftButtonUp += (_, _) => ProjectSelected?.Invoke(selected ? null : project.Id);
 
-            var grid = BuildTableColumnsGrid();
+            var grid = BuildTableColumnsGrid(compact);
 
-            // Col 0: Initials + Name
-            var nameStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+            // Col 0: Circular initials badge (consistent with Map) + Name
+            var nameStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             var badge = new Border
             {
                 Width = 22,
                 Height = 22,
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(11),
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(0, 0, 9, 0)
             };
@@ -282,26 +290,26 @@ public sealed class AtlasCatalogControl : Grid
             Grid.SetColumn(nameStack, 0);
             grid.Children.Add(nameStack);
 
-            grid.Children.Add(MakeCell(project.Area ?? "—", 1, faint: string.IsNullOrWhiteSpace(project.Area), numeric: false));
-            grid.Children.Add(MakeCell(project.MeetingsCount == 0 ? "—" : project.MeetingsCount.ToString(CultureInfo.InvariantCulture), 2, faint: project.MeetingsCount == 0, numeric: true));
-            grid.Children.Add(MakeCell(project.TranscriptsCount == 0 ? "—" : project.TranscriptsCount.ToString(CultureInfo.InvariantCulture), 3, faint: project.TranscriptsCount == 0, numeric: true));
-            grid.Children.Add(MakeCell(project.NotesCount == 0 ? "—" : project.NotesCount.ToString(CultureInfo.InvariantCulture), 4, faint: project.NotesCount == 0, numeric: true));
-            grid.Children.Add(MakeCell(FormatRelative(project.LastActivityUtc, now), 5, faint: project.LastActivityUtc is null, numeric: false));
+            if (!compact) grid.Children.Add(MakeCell(project.Area ?? "—", 1, faint: string.IsNullOrWhiteSpace(project.Area), numeric: false));
+            grid.Children.Add(MakeCell(project.MeetingsCount == 0 ? "—" : project.MeetingsCount.ToString(CultureInfo.InvariantCulture), compact ? 1 : 2, faint: project.MeetingsCount == 0, numeric: true));
+            if (!compact) grid.Children.Add(MakeCell(project.TranscriptsCount == 0 ? "—" : project.TranscriptsCount.ToString(CultureInfo.InvariantCulture), 3, faint: project.TranscriptsCount == 0, numeric: true));
+            if (!compact) grid.Children.Add(MakeCell(project.NotesCount == 0 ? "—" : project.NotesCount.ToString(CultureInfo.InvariantCulture), 4, faint: project.NotesCount == 0, numeric: true));
+            grid.Children.Add(MakeCell(FormatRelative(project.LastActivityUtc, now), compact ? 2 : 5, faint: project.LastActivityUtc is null, numeric: false));
 
             rowBorder.Child = grid;
             _rowsPanel.Children.Add(rowBorder);
         }
     }
 
-    private static Grid BuildTableColumnsGrid()
+    private static Grid BuildTableColumnsGrid(bool compact)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // Project
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) }); // Area
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });  // Meetings
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) }); // Transcripts
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });  // Notes
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(136) }); // Last activity
+        if (!compact) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) }); // Area
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });  // Meetings
+        if (!compact) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) }); // Transcripts
+        if (!compact) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });  // Notes
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) }); // Last activity
         return g;
     }
 
@@ -313,7 +321,7 @@ public sealed class AtlasCatalogControl : Grid
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = numeric ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Margin = new Thickness(8, 0, 8, 0),
+            Margin = new Thickness(numeric ? 8 : 14, 0, 8, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap
         };

@@ -235,19 +235,16 @@ public partial class MainWindow
             _smokeSyntheticRecording = true;
             _smokeSyntheticPaused = false;
             RecordingTimerTextBlock.Text = "01:20";
-            RecordingStateTextBlock.Text = "Recording microphone + computer audio · Product review";
-            RecordingLevelProgressBar.Value = 62;
             UpdateRecordingChrome();
             await CaptureCurrentAsync("06-recording-active-dark.png");
 
             _smokeSyntheticPaused = true;
-            RecordingStateTextBlock.Text = "Recording paused · Product review";
             UpdateRecordingChrome();
             await CaptureCurrentAsync("06-recording-paused-dark.png");
 
             _smokeSyntheticRecording = false;
             _smokeSyntheticPaused = false;
-            RecordingLevelProgressBar.Value = 0;
+            StopRecordingButton.IsEnabled = false;
             UpdateRecordingChrome();
 
             // 7. Meeting Detail + Notes (Dark & Light)

@@ -70,13 +70,22 @@ internal sealed class OnboardingHubWindow : Window
     private bool _hasLoadedStatus;
     private bool _showExampleDrawer;
 
+    private readonly bool _offlinePreview;
+
+    private sealed class OfflineBlockedHttpHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Network access is blocked in offline preview.");
+    }
+
     public OnboardingHubWindow(LibraryStore library, bool offlinePreview = false)
     {
         _library = library;
+        _offlinePreview = offlinePreview;
         _origin = typeof(OnboardingHubWindow).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == "AccountOrigin")?.Value ?? "";
-        _client = new OnboardingHubClient(_origin);
+        _client = offlinePreview ? new OnboardingHubClient(_origin, new OfflineBlockedHttpHandler()) : new OnboardingHubClient(_origin);
         _sessionStore = new AccountSessionStore(library.RootPath);
 
         if (TryFindResource(typeof(Window)) is Style windowStyle) Style = windowStyle;
@@ -96,6 +105,7 @@ internal sealed class OnboardingHubWindow : Window
         {
             _hasLoadedStatus = true;
             Render();
+            _rootPanel.IsEnabled = false;
             return;
         }
         Loaded += async (_, _) => await RefreshAllAsync();
@@ -108,7 +118,7 @@ internal sealed class OnboardingHubWindow : Window
         Render();
     }
 
-    private string? AccessToken => _sessionStore.Load(_origin)?.Credentials.Token;
+    private string? AccessToken => _offlinePreview ? null : _sessionStore.Load(_origin)?.Credentials.Token;
 
     private static string T(string en, string es) => AccountLabels.T(en, es);
 
@@ -242,7 +252,8 @@ internal sealed class OnboardingHubWindow : Window
         var heading = new DockPanel();
         if (WindowsMcpAutoConnector.GrokSetupAddress(_origin) is { } address)
         {
-            var setup = new Button { Content = T("Set up Grok…", "Configurar Grok…"), Padding = new Thickness(6, 2, 6, 2) };
+            var setup = new Button { Content = T("Set up Grok…", "Configurar Grok…"), Padding = new Thickness(10, 0, 10, 0) };
+            if (TryFindResource("SecondaryButton") is Style secStyle) setup.Style = secStyle;
             setup.Click += (_, _) =>
             {
                 var message = T("In Grok, choose New Connector → Custom and paste this address. Review permissions before approving.",
@@ -443,9 +454,9 @@ internal sealed class OnboardingHubWindow : Window
             "google_meet" => ("#1A73E8", "G"),
             "microsoft_teams" => ("#505AC9", "T"),
             "zoom" => ("#0B5CFF", "Z"),
-            "granola" => ("#1C6B43", "G"),
-            "fireflies" => ("#6C4DF6", "F"),
-            _ => ("#475569", "F"),
+            "granola" => ("#1C6B43", "Gr"),
+            "fireflies" => ("#6C4DF6", "Fi"),
+            _ => ("#475569", "Fl"),
         };
         return new Border
         {

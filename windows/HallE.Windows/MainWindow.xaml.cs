@@ -274,18 +274,18 @@ public partial class MainWindow : Window
         await RefreshAtlasBoardAsync();
     }
 
-    private async Task SwitchMeetingAsync(MeetingRecord? requestedMeeting, bool reload = false)
+    private async Task<bool> SwitchMeetingAsync(MeetingRecord? requestedMeeting, bool reload = false)
     {
         // Every selection supersedes older loads, including a return to the
         // already displayed meeting while another selection is still loading.
         var loadVersion = ++_meetingLoadVersion;
         if (!reload && requestedMeeting?.Id == _selectedMeeting?.Id && _selectedMeeting is not null)
-            return;
+            return true;
 
         if (!TrySaveCurrentNotes())
         {
             RestoreMeetingSelection();
-            return;
+            return false;
         }
 
         StopPlayback();
@@ -293,7 +293,7 @@ public partial class MainWindow : Window
         if (requestedMeeting is null)
         {
             ClearMeetingDetail();
-            return;
+            return true;
         }
 
         try
@@ -305,12 +305,12 @@ public partial class MainWindow : Window
             });
 
             if (loadVersion != _meetingLoadVersion)
-                return;
+                return false;
 
             if (!TrySaveCurrentNotes())
             {
                 RestoreMeetingSelection();
-                return;
+                return false;
             }
 
             // Notes may have changed while metadata was loading. Use the draft
@@ -327,12 +327,14 @@ public partial class MainWindow : Window
             _loadingMeeting = false;
 
             UpdateMeetingDetailState(data.Meeting);
+            return true;
         }
         catch (Exception ex)
         {
-            if (loadVersion != _meetingLoadVersion) return;
+            if (loadVersion != _meetingLoadVersion) return false;
             _loadingMeeting = false;
             ShowError("Could not open this meeting", ex);
+            return false;
         }
     }
 
@@ -445,15 +447,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void MeetingsListBox_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (MeetingsListBox.SelectedItem is MeetingListItem item && _viewMode == WorkspaceViewMode.Library)
+            await OpenMeetingDetailAsync(item.Meeting);
+    }
+
+    private async void MeetingsListBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space
+            && MeetingsListBox.SelectedItem is MeetingListItem item)
+        {
+            e.Handled = true;
+            await OpenMeetingDetailAsync(item.Meeting);
+        }
+    }
+
     private async void NewProjectButton_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new ProjectNameDialog(this);
         if (dialog.ShowDialog() != true)
             return;
 
+        // Capture text on the UI thread before handing off to Task.Run.
+        var projectName = dialog.ProjectName;
         try
         {
-            var project = await Task.Run(() => _library.CreateProject(dialog.ProjectName));
+            var project = await Task.Run(() => _library.CreateProject(projectName));
             await RefreshProjectsAsync(project.Id);
             await RefreshMeetingsAsync();
             ShowStatus($"Project “{project.Name}” is ready.");
@@ -493,12 +513,8 @@ public partial class MainWindow : Window
 
         try
         {
-            await Task.Run(() =>
-            {
-                var current = _library.LoadSettings();
-                if (current.PreferredCaptureMode != captureMode)
-                    _library.SaveSettings(current with { PreferredCaptureMode = captureMode });
-            });
+            await Task.Run(() => _library.UpdateSettings(current =>
+                current.PreferredCaptureMode == captureMode ? current : current with { PreferredCaptureMode = captureMode }));
         }
         catch (Exception ex)
         {
@@ -538,7 +554,6 @@ public partial class MainWindow : Window
         try
         {
             SetRecordingComposerEnabled(false);
-            RecordingStateTextBlock.Text = "Starting…";
             ShowStatus("Starting recording…");
 
             var settings = await Task.Run(_library.LoadSettings);
@@ -564,7 +579,6 @@ public partial class MainWindow : Window
             _lastMeaningfulAudioUtc = DateTime.UtcNow;
             _silenceReminderWaitingForAudio = false;
             _recordingTimer.Start();
-            RecordingStateTextBlock.Text = captureMode == CaptureMode.MicrophoneAndSystem ? "Recording microphone + computer audio" : "Recording microphone";
             StopRecordingButton.IsEnabled = true;
             StartRecordingButton.IsEnabled = false;
             SettingsMenuItem.IsEnabled = false;
@@ -599,7 +613,6 @@ public partial class MainWindow : Window
                 _silenceReminderWaitingForAudio = false;
                 _recordingTimer.Start();
                 StopRecordingButton.IsEnabled = true;
-                RecordingStateTextBlock.Text = "Capture may still be active — press Stop recording";
                 UpdateRecordingChrome();
             }
             else
@@ -653,7 +666,6 @@ public partial class MainWindow : Window
         StopRecordingButton.IsEnabled = false;
         PauseRecordingButton.IsEnabled = false;
         HideSilenceNotice();
-        RecordingStateTextBlock.Text = "Stopping safely…";
         ShowStatus("Stopping recording and closing the audio file…");
 
         CaptureResult result;
@@ -666,14 +678,12 @@ public partial class MainWindow : Window
             if (_recorder.HasActiveSession)
             {
                 StopRecordingButton.IsEnabled = true;
-                RecordingStateTextBlock.Text = "Stop failed — retry Stop recording";
                 UpdateRecordingChrome();
             }
             else
             {
                 _recordingTimer.Stop();
                 _recordingStopwatch.Stop();
-                RecordingStateTextBlock.Text = "Capture stopped with an error";
                 var failedMeetingId = _recordingMeeting?.Id;
                 _recordingMeeting = null;
                 SettingsMenuItem.IsEnabled = true;
@@ -690,7 +700,6 @@ public partial class MainWindow : Window
 
         _recordingTimer.Stop();
         _recordingStopwatch.Stop();
-        RecordingLevelProgressBar.Value = 0;
         RecordingTimerTextBlock.Text = FormatClock(TimeSpan.FromSeconds(result.DurationSeconds));
 
         var stoppedMeetingId = _recordingMeeting?.Id;
@@ -704,11 +713,9 @@ public partial class MainWindow : Window
                     Status = "ready"
                 }));
             }
-            RecordingStateTextBlock.Text = "Ready";
         }
         catch (Exception statusError)
         {
-            RecordingStateTextBlock.Text = "Audio saved; meeting status needs recovery";
             throw new RecordingStatusSaveException(statusError);
         }
         finally
@@ -765,13 +772,12 @@ public partial class MainWindow : Window
         PrepareRecordButton.Visibility = captureActive ? Visibility.Collapsed : Visibility.Visible;
         StartRecordingButton.Visibility = captureActive ? Visibility.Collapsed : Visibility.Visible;
         StopRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
+        if (_smokeSyntheticRecording) StopRecordingButton.IsEnabled = true;
         PauseRecordingButton.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
         PauseRecordingButton.IsEnabled = (_recordingMeeting is not null && _recorder.HasActiveSession && _stopRecordingTask is null) || _smokeSyntheticRecording;
-        PauseRecordingButton.Content = paused ? "▶" : "❚❚";
+        PauseIconPath.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
+        ResumeIconPath.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(PauseRecordingButton, paused ? "Resume recording" : "Pause recording");
-        ActiveRecordingStrip.Visibility = captureActive ? Visibility.Visible : Visibility.Collapsed;
-        LivePulseDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, paused ? "WarningBrush" : "RecordRedBrush");
-        RecordingLevelPanel.Visibility = captureActive && !paused ? Visibility.Visible : Visibility.Collapsed;
         if (!captureActive)
             HideSilenceNotice();
     }
@@ -798,16 +804,12 @@ public partial class MainWindow : Window
         if (pause)
         {
             _recordingStopwatch.Stop();
-            RecordingLevelProgressBar.Value = 0;
-            RecordingStateTextBlock.Text = "Recording paused";
             ShowStatus("Paused. Resume to continue this recording or stop to save it.");
         }
         else
         {
             _recordingStopwatch.Start();
             _lastMeaningfulAudioUtc = DateTime.UtcNow;
-            RecordingStateTextBlock.Text = _recordingMeeting.CaptureMode == CaptureMode.MicrophoneAndSystem
-                ? "Recording microphone + computer audio" : "Recording microphone";
             ShowStatus("Recording resumed.");
         }
         HideSilenceNotice();
@@ -833,7 +835,6 @@ public partial class MainWindow : Window
         _ = Dispatcher.BeginInvoke(() =>
         {
             if (_recorder.IsPaused) return;
-            RecordingLevelProgressBar.Value = Math.Clamp(normalized, 0f, 100f);
             if (normalized >= 1.5f)
             {
                 _lastMeaningfulAudioUtc = DateTime.UtcNow;
@@ -1032,6 +1033,7 @@ public partial class MainWindow : Window
 
         _transcriptionStarting = true;
         _transcribingId = meetingId;
+        _transcriptionCts = new CancellationTokenSource();
         SetTranscriptionUi(running: true);
         try
         {
@@ -1058,11 +1060,12 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (provider != TranscriptionProvider.ElevenLabs) await Task.Run(() => _library.SaveSettings(settings));
+            _transcriptionCts.Token.ThrowIfCancellationRequested();
+            if (provider != TranscriptionProvider.ElevenLabs)
+                await Task.Run(() => _library.UpdateSettings(current => current with { Provider = provider }));
             await Task.Run(() => _library.UpdateMeeting(meetingId, fresh => fresh with { Status = "transcribing", TranscriptionError = null }));
             var fresh = await Task.Run(() => _library.GetMeeting(meetingId));
 
-            _transcriptionCts = new CancellationTokenSource();
             var progress = new Progress<string>(message =>
             {
                 TranscriptionProgressTextBlock.Text = string.IsNullOrWhiteSpace(message) ? "Transcribing…" : message;
@@ -1073,6 +1076,11 @@ public partial class MainWindow : Window
             _transcriptionTask = RunTranscriptionAsync(fresh, settings, progress, _transcriptionCts.Token, owner, automaticOwner != null);
             _transcriptionStarting = false;
             await _transcriptionTask;
+        }
+        catch (OperationCanceledException)
+        {
+            TranscriptionProgressTextBlock.Text = "Transcription cancelled";
+            ShowStatus("Transcription cancelled before starting.");
         }
         catch (Exception ex)
         {
@@ -1089,7 +1097,9 @@ public partial class MainWindow : Window
 
             try
             {
-                await RefreshMeetingsAsync(meetingId);
+                // Preserve whatever meeting the user is currently viewing instead of hijacking focus.
+                var reloadId = _selectedMeeting?.Id == meetingId ? meetingId : null;
+                await RefreshMeetingsAsync(reloadId);
             }
             catch (Exception refreshError)
             {
@@ -1245,17 +1255,28 @@ public partial class MainWindow : Window
         {
             if (!TrySaveCurrentNotes())
                 return;
+            NotesTextBox.IsReadOnly = true;
             StopPlayback();
             await Task.Run(() => _library.DeleteAudio(meetingId));
             var selected = await Task.Run(() => _library.GetMeeting(meetingId));
-            _selectedMeeting = null;
-            await RefreshMeetingsAsync(meetingId);
-            await SwitchMeetingAsync(selected);
+            if (_selectedMeeting?.Id == meetingId)
+            {
+                await RefreshMeetingsAsync(meetingId);
+                await SwitchMeetingAsync(selected, reload: true);
+            }
+            else
+            {
+                await RefreshMeetingsAsync();
+            }
             ShowStatus("Audio deleted. Notes and transcript were preserved.");
         }
         catch (Exception ex)
         {
             ShowError("Could not delete the meeting audio", ex);
+        }
+        finally
+        {
+            NotesTextBox.IsReadOnly = false;
         }
     }
 
@@ -1562,6 +1583,10 @@ public partial class MainWindow : Window
         StatusTextBlock.Text = message;
         StatusTextBlock.ToolTip = string.IsNullOrEmpty(message) ? null : message;
         StatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, isError ? "DangerBrush" : "MutedTextBrush");
+        // Keep idle Atlas edge-to-edge like macOS: only surface the bottom bar for actionable errors outside smoke/welcome.
+        var visible = isError && !string.IsNullOrWhiteSpace(message) && !_smokeMode && !OnboardingOverlay.IsVisible;
+        StatusBarBorder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        StatusHairline.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // One channel per error: the status bar for recoverable problems, a dialog

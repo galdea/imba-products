@@ -262,7 +262,7 @@ public sealed class AtlasMapControl : Grid
             for (var idx = 0; idx < members.Length; idx++)
             {
                 var p = members[idx];
-                var angle = p.SavedAngle ?? AtlasLogic.DefaultAngle(idx, members.Length);
+                var angle = p.SavedAngle ?? AtlasLogic.DefaultAngle(idx, members.Length, ri);
                 positions[p.Id] = new Point(center.X + rx[ri] * Math.Cos(angle), center.Y + ry[ri] * Math.Sin(angle));
             }
         }
@@ -278,7 +278,24 @@ public sealed class AtlasMapControl : Grid
                 continue;
 
             var mid = new Point((a.X + b.X) / 2.0, (a.Y + b.Y) / 2.0);
-            var ctrl = new Point(mid.X + (center.X - mid.X) * 0.22, mid.Y + (center.Y - mid.Y) * 0.22);
+            var distToCenter = Math.Sqrt(Math.Pow(mid.X - center.X, 2) + Math.Pow(mid.Y - center.Y, 2));
+            Point ctrl;
+            if (distToCenter < 70 * k)
+            {
+                // Route around the centre "You" node instead of striking through it.
+                var dx = b.X - a.X;
+                var dy = b.Y - a.Y;
+                var len = Math.Max(1.0, Math.Sqrt(dx * dx + dy * dy));
+                var nx = -dy / len;
+                var ny = dx / len;
+                if (ny > 0) { nx = -nx; ny = -ny; } // Bow gently upward around "You"
+                var bow = Math.Max(48 * k, len * 0.24);
+                ctrl = new Point(mid.X + nx * bow, mid.Y + ny * bow);
+            }
+            else
+            {
+                ctrl = new Point(mid.X + (center.X - mid.X) * 0.22, mid.Y + (center.Y - mid.Y) * 0.22);
+            }
 
             var fig = new PathFigure { StartPoint = a, IsClosed = false };
             fig.Segments.Add(new QuadraticBezierSegment(ctrl, b, true));
@@ -300,55 +317,57 @@ public sealed class AtlasMapControl : Grid
             _orbitCanvas.Children.Add(path);
         }
 
-        // 3. Centre "You" node (46x46 circle, PaperBrush fill, InkBrush text)
+        // 3. Centre "You" node (solid muted surface when dimmed so edges never bleed through text)
+        var youSize = Math.Max(38, Math.Round(46 * Math.Clamp(k, 0.82, 1.0)));
         var youNode = new Border
         {
-            Width = 46,
-            Height = 46,
-            CornerRadius = new CornerRadius(23),
-            Opacity = _selectedProjectId is null ? 1.0 : 0.45,
+            Width = youSize,
+            Height = youSize,
+            CornerRadius = new CornerRadius(youSize / 2.0),
             IsHitTestVisible = false
         };
-        youNode.SetResourceReference(Border.BackgroundProperty, "PaperBrush");
+        youNode.SetResourceReference(Border.BackgroundProperty, _selectedProjectId is null ? "PaperBrush" : "FieldBrush");
         var youLabel = new TextBlock
         {
             Text = "You",
-            FontSize = 13,
+            FontSize = Math.Max(11.5, 13 * Math.Clamp(k, 0.85, 1.0)),
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        youLabel.SetResourceReference(TextBlock.ForegroundProperty, "InkBrush");
+        youLabel.SetResourceReference(TextBlock.ForegroundProperty, _selectedProjectId is null ? "InkBrush" : "FaintTextBrush");
         youNode.Child = youLabel;
-        Canvas.SetLeft(youNode, center.X - 23);
-        Canvas.SetTop(youNode, center.Y - 23);
+        Canvas.SetLeft(youNode, center.X - youSize / 2.0);
+        Canvas.SetTop(youNode, center.Y - youSize / 2.0);
+        Panel.SetZIndex(youNode, 3);
         _orbitCanvas.Children.Add(youNode);
 
-        // 4. Project nodes
+        // 4. Project nodes (scaled gently with k so compact widths stay collision-free)
+        var nodeScale = Math.Clamp(k, 0.78, 1.0);
         foreach (var project in projects)
         {
             if (!positions.TryGetValue(project.Id, out var pt)) continue;
             var selected = string.Equals(_selectedProjectId, project.Id, StringComparison.Ordinal);
             var dimmed = _selectedProjectId is not null && !selected && !neighbours.Contains(project.Id);
-            var node = CreateProjectNode(project, selected, dimmed);
+            var node = CreateProjectNode(project, selected, dimmed, nodeScale, transparentLabelBg: false);
             node.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            var radius = AtlasLogic.NodeRadius(project.Weight);
+            var radius = AtlasLogic.NodeRadius(project.Weight) * nodeScale;
             Canvas.SetLeft(node, pt.X - node.DesiredSize.Width / 2.0);
             Canvas.SetTop(node, pt.Y - radius);
-            Panel.SetZIndex(node, selected ? 5 : 2);
+            Panel.SetZIndex(node, selected ? 6 : 4);
             _orbitCanvas.Children.Add(node);
         }
     }
 
-    private Button CreateProjectNode(AtlasProjectSummary project, bool selected, bool dimmed)
+    private Button CreateProjectNode(AtlasProjectSummary project, bool selected, bool dimmed, double scale = 1.0, bool transparentLabelBg = false)
     {
-        var radius = AtlasLogic.NodeRadius(project.Weight);
+        var radius = AtlasLogic.NodeRadius(project.Weight) * scale;
         var diameter = radius * 2.0;
 
         var stack = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center,
-            Opacity = dimmed ? 0.28 : 1.0
+            Opacity = dimmed ? 0.32 : 1.0
         };
 
         var circle = new Border
@@ -365,7 +384,7 @@ public sealed class AtlasMapControl : Grid
         var initials = new TextBlock
         {
             Text = project.Initials,
-            FontSize = Math.Max(10.5, diameter * 0.34),
+            FontSize = Math.Max(10, diameter * 0.34),
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -377,18 +396,20 @@ public sealed class AtlasMapControl : Grid
         var namePill = new Border
         {
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(6, 1.5, 6, 1.5),
+            Padding = new Thickness(5, 1, 5, 1),
             Margin = new Thickness(0, 4, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = Brushes.Transparent
         };
-        namePill.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush");
+        if (!transparentLabelBg)
+            namePill.SetResourceReference(Border.BackgroundProperty, "BackgroundBrush");
         var nameText = new TextBlock
         {
             Text = project.Name,
-            FontSize = 11.5,
+            FontSize = Math.Max(10.5, 11.5 * scale),
             FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 132,
+            MaxWidth = Math.Round(124 * scale),
             TextWrapping = TextWrapping.NoWrap
         };
         nameText.SetResourceReference(TextBlock.ForegroundProperty, selected ? "TextBrush" : "MutedTextBrush");
@@ -448,7 +469,7 @@ public sealed class AtlasMapControl : Grid
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var header = new DockPanel { Height = 26, Margin = new Thickness(0, 0, 0, 10) };
         if (removable)
         {
             var removeBtn = new Button
@@ -490,7 +511,7 @@ public sealed class AtlasMapControl : Grid
             var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
             foreach (var m in members.OrderByDescending(x => x.Weight))
             {
-                var node = CreateProjectNode(m, string.Equals(_selectedProjectId, m.Id, StringComparison.Ordinal), dimmed: false);
+                var node = CreateProjectNode(m, string.Equals(_selectedProjectId, m.Id, StringComparison.Ordinal), dimmed: false, scale: 0.95, transparentLabelBg: true);
                 node.Margin = new Thickness(4, 4, 8, 12);
                 wrap.Children.Add(node);
             }

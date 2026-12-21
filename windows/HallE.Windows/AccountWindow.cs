@@ -54,14 +54,23 @@ internal sealed class AccountWindow : Window
     private bool sharedProjectsAvailable;
     private bool calendarSyncBrowserPendingReturn;
 
+    private readonly bool offlinePreview;
+
+    private sealed class OfflineBlockedHttpHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Network access is blocked in offline preview.");
+    }
+
     public AccountWindow(LibraryStore library, Func<AccountMeeting, Task<bool>>? joinAndRecord = null, bool offlinePreview = false)
     {
         this.library = library;
         this.joinAndRecord = joinAndRecord;
+        this.offlinePreview = offlinePreview;
         origin = typeof(AccountWindow).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AccountOrigin")?.Value ?? "";
-        client = new AccountClient(origin);
+        client = offlinePreview ? new AccountClient(origin, new OfflineBlockedHttpHandler()) : new AccountClient(origin);
         store = new AccountSessionStore(library.RootPath);
-        var saved = store.Load(origin);
+        var saved = offlinePreview ? null : store.Load(origin);
         session = saved?.Credentials;
         automaticSpeech.IsChecked = saved?.AutomaticSpeech != null;
         automaticSpeech.IsEnabled = automaticSpeech.IsChecked == true;
@@ -95,7 +104,21 @@ internal sealed class AccountWindow : Window
         email.ToolTip = T("Email address", "Correo electrónico");
         code.ToolTip = T("8-digit sign-in code", "Código de acceso de 8 dígitos");
         projectName.ToolTip = T("New project name", "Nombre del nuevo proyecto");
-        var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var card = new Border
+        {
+            MaxWidth = 540,
+            Margin = new Thickness(24, 24, 24, 28),
+            Padding = new Thickness(24),
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = panel
+        };
+        panel.Margin = new Thickness(0);
+        card.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "HairlineBrush");
+        var scroll = new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         scroll.SetResourceReference(Control.BackgroundProperty, "BackgroundBrush");
         Content = scroll;
         Closed += (_, _) => client.Dispose();
@@ -116,6 +139,7 @@ internal sealed class AccountWindow : Window
             status.Text = T("Pilot sign-in ready. Use your own Google account to enable cloud transcription and Imba Brain with app credits under your session.",
                             "Acceso piloto listo. Usa tu propia cuenta de Google para activar transcripción en la nube e Imba Brain con créditos de la app bajo tu sesión.");
             Render();
+            panel.IsEnabled = false;
             return;
         }
         Render();
@@ -217,7 +241,8 @@ internal sealed class AccountWindow : Window
     private void RenderCore()
     {
         panel.Children.Clear();
-        panel.Children.Add(new TextBlock { Text = T("Imba Context account", "Cuenta de Imba Context"), FontSize = 22, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(new ImbaWordmark { Width = 62, Height = 26, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = T("Imba Context account", "Cuenta de Imba Context"), FontSize = 19, FontWeight = FontWeights.SemiBold });
         panel.Children.Add(status);
         if (session == null)
         {

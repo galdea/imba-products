@@ -21,8 +21,8 @@
             <RowDefinition Height="1" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="1" />
-            <RowDefinition Height="28" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Atlas Compact Top Bar (matches macOS AtlasShell.swift) -->
@@ -59,8 +59,9 @@
                                  TextChanged="SearchTextBox_TextChanged"
                                  AutomationProperties.Name="Search everything"
                                  ToolTip="Search meetings, transcripts, projects and notes (Ctrl+F)" />
-                        <TextBlock Text="⌕" FontSize="13" Foreground="{DynamicResource FaintTextBrush}"
-                                   Margin="9,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+                        <Path Data="M 5.5,1 A 4.5,4.5 0 1 0 5.5,10 A 4.5,4.5 0 1 0 5.5,1 M 8.8,8.8 L 12,12"
+                              Stroke="{DynamicResource FaintTextBrush}" StrokeThickness="1.35" StrokeEndLineCap="Round"
+                              Width="13" Height="13" Margin="9,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
                         <TextBlock x:Name="SearchPlaceholder" Text="Search everything" FontSize="12.5"
                                    Foreground="{DynamicResource FaintTextBrush}" Margin="28,0,8,0"
                                    VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
@@ -75,7 +76,9 @@
                             Click="NavLibraryButton_Click" ToolTip="Library and recordings without a project"
                             AutomationProperties.Name="Open library">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="▤" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <Path Data="M 1,6 L 3,1 L 11,1 L 13,6 L 13,10 L 1,10 Z M 1,6 L 4.5,6 L 5.5,8 L 8.5,8 L 9.5,6 L 13,6"
+                                  Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.25" StrokeLineJoin="Round"
+                                  Width="14" Height="11" Margin="0,0,6,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="LibraryCountTextBlock" Text="0" FontSize="12" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
@@ -91,8 +94,15 @@
                     </Button>
 
                     <Button x:Name="PauseRecordingButton" Style="{StaticResource SecondaryButton}" MinHeight="28" Padding="9,0" Margin="0,0,6,0"
-                            Visibility="Collapsed" Content="❚❚" Click="PauseRecordingButton_Click"
-                            ToolTip="Pause or resume recording" AutomationProperties.Name="Pause recording" />
+                            Visibility="Collapsed" Click="PauseRecordingButton_Click"
+                            ToolTip="Pause or resume recording" AutomationProperties.Name="Pause recording">
+                        <Grid Width="11" Height="11">
+                            <Path x:Name="PauseIconPath" Data="M 1.5,1 L 4,1 L 4,10 L 1.5,10 Z M 7,1 L 9.5,1 L 9.5,10 L 7,10 Z"
+                                  Fill="{DynamicResource TextBrush}" />
+                            <Path x:Name="ResumeIconPath" Data="M 2,1 L 10,5.5 L 2,10 Z"
+                                  Fill="{DynamicResource TextBrush}" Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
 
                     <Button x:Name="StopRecordingButton" Style="{StaticResource SecondaryButton}" MinHeight="28" Padding="10,0" Margin="0,0,6,0"
                             Visibility="Collapsed" IsEnabled="False" Click="StopRecordingButton_Click"
@@ -104,9 +114,17 @@
                     </Button>
 
                     <!-- More menu (Library, Imba Brain, Import, Account, Open folder, Settings) -->
-                    <Button x:Name="MoreMenuButton" Style="{StaticResource GhostButton}" MinHeight="28" Padding="8,0" Margin="0,0,8,0"
-                            Content="⋯" FontSize="16" Click="MoreMenuButton_Click" ToolTip="More options"
+                    <Button x:Name="MoreMenuButton" Style="{StaticResource GhostButton}" MinHeight="28" Padding="7,0" Margin="0,0,8,0"
+                            Click="MoreMenuButton_Click" ToolTip="More options"
                             AutomationProperties.Name="More options">
+                        <Grid Width="16" Height="16">
+                            <Ellipse Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.2" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Ellipse Width="2.2" Height="2.2" Fill="{DynamicResource MutedTextBrush}" Margin="0,0,1.8,0" />
+                                <Ellipse Width="2.2" Height="2.2" Fill="{DynamicResource MutedTextBrush}" Margin="0,0,1.8,0" />
+                                <Ellipse Width="2.2" Height="2.2" Fill="{DynamicResource MutedTextBrush}" />
+                            </StackPanel>
+                        </Grid>
                         <Button.ContextMenu>
                             <ContextMenu x:Name="MoreContextMenu">
                                 <MenuItem Header="Library" Click="NavLibraryButton_Click" />
@@ -130,29 +148,8 @@
 
         <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
 
-        <!-- Contextual Active/Paused Recording & Silence Banner (only visible during capture) -->
+        <!-- Non-blocking silence notice only (no extra strip pushing Map down during normal recording) -->
         <StackPanel Grid.Row="2">
-            <Border x:Name="ActiveRecordingStrip" Background="{DynamicResource TopBarBrush}"
-                    BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1"
-                    Padding="18,8" Visibility="Collapsed">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="180" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="LivePulseDot" Width="8" Height="8" Fill="{DynamicResource RecordRedBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                        <TextBlock x:Name="RecordingStateTextBlock" Text="Recording" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <StackPanel x:Name="RecordingLevelPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock Text="Level" FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                        <ProgressBar x:Name="RecordingLevelProgressBar" Width="110" Minimum="0" Maximum="100" Value="0"
-                                     VerticalAlignment="Center" AutomationProperties.Name="Microphone input level" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
             <Border x:Name="SilenceNoticeBorder" Style="{StaticResource NoticeBorder}" Margin="16,8,16,0"
                     Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
                 <Grid>
@@ -214,6 +211,8 @@
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                     <StackPanel MaxWidth="860" Margin="20,14,20,24">
                         <ListBox x:Name="MeetingsListBox" SelectionChanged="MeetingsListBox_SelectionChanged"
+                                 MouseLeftButtonUp="MeetingsListBox_MouseLeftButtonUp"
+                                 KeyDown="MeetingsListBox_KeyDown"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  AutomationProperties.Name="Meeting library">
                             <ListBox.ItemTemplate>
@@ -466,10 +465,10 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="4" Background="{DynamicResource HairlineBrush}" />
+        <Border x:Name="StatusHairline" Grid.Row="4" Height="1" Background="{DynamicResource HairlineBrush}" Visibility="Collapsed" />
 
-        <!-- Quiet bottom status bar -->
-        <Border Grid.Row="5" Background="{DynamicResource TopBarBrush}" Padding="16,0">
+        <!-- Actionable status bar: hidden when idle (matches macOS Atlas edge-to-edge canvas) -->
+        <Border x:Name="StatusBarBorder" Grid.Row="5" Height="28" Background="{DynamicResource TopBarBrush}" Padding="16,0" Visibility="Collapsed">
             <Grid>
                 <TextBlock x:Name="StatusTextBlock" Text="" Foreground="{DynamicResource MutedTextBrush}" FontSize="11.5" VerticalAlignment="Center"
                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />

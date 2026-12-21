@@ -198,6 +198,10 @@ public sealed class AtlasProjectSheetControl : Border
         {
             Text = project.Phrase ?? "",
             AcceptsReturn = false,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 54,
+            Padding = new Thickness(9, 7, 9, 7),
+            VerticalContentAlignment = VerticalAlignment.Top,
             ToolTip = "Describe this project in one sentence",
             Margin = new Thickness(0, 6, 0, 18)
         };
@@ -228,6 +232,8 @@ public sealed class AtlasProjectSheetControl : Border
                     Cursor = Cursors.Hand
                 };
                 row.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+                row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "PanelHoverBrush");
+                row.MouseLeave += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
                 row.MouseLeftButtonUp += (_, _) => MeetingOpened?.Invoke(m.Id);
 
                 var rowStack = new StackPanel();

@@ -17,6 +17,7 @@ public partial class MainWindow
     private WorkspaceViewMode _viewMode = WorkspaceViewMode.Map;
     private WorkspaceViewMode _returnMode = WorkspaceViewMode.Map;
     private string? _selectedProjectId;
+    private int _atlasRefreshVersion;
     private bool _smokeSyntheticRecording;
     private bool _smokeSyntheticPaused;
 
@@ -32,6 +33,9 @@ public partial class MainWindow
         };
         AtlasMap.AreaRemoved += name =>
         {
+            var confirm = MessageBox.Show(this, $"Delete area “{name}”? Projects in it will move to No area.",
+                "Delete area", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes) return;
             _atlas.RemoveArea(name);
             _ = RefreshAtlasBoardAsync();
         };
@@ -76,20 +80,23 @@ public partial class MainWindow
 
     internal async Task RefreshAtlasBoardAsync()
     {
+        var version = ++_atlasRefreshVersion;
         var snapshot = await Task.Run(() => AtlasLogic.BuildBoard(_library, _atlas));
+        if (version != _atlasRefreshVersion)
+            return;
         _board = snapshot;
 
         if (_selectedProjectId is not null && !snapshot.Projects.Any(p => p.Id == _selectedProjectId))
             _selectedProjectId = null;
 
-        var trayCount = snapshot.UnfiledCount + snapshot.AttentionCount;
+        var trayCount = snapshot.ReviewCount;
         LibraryCountTextBlock.Text = (trayCount > 0 ? trayCount : snapshot.Meetings.Count).ToString(CultureInfo.InvariantCulture);
 
         AtlasMap.Update(snapshot, _selectedProjectId);
         AtlasCatalog.Update(snapshot, _selectedProjectId);
         UpdateProjectSheetVisibility();
 
-        if (!string.IsNullOrWhiteSpace(SearchTextBox.Text))
+        if (!string.IsNullOrWhiteSpace(SearchTextBox.Text) && _viewMode is WorkspaceViewMode.Map or WorkspaceViewMode.Catalog)
             RenderGlobalSearch();
 
         if (_viewMode == WorkspaceViewMode.MeetingDetail && _selectedMeeting is not null)
@@ -150,6 +157,10 @@ public partial class MainWindow
 
     private async Task OpenMeetingDetailAsync(MeetingRecord meeting)
     {
+        var loaded = await SwitchMeetingAsync(meeting, reload: true);
+        if (!loaded || _selectedMeeting?.Id != meeting.Id)
+            return;
+
         if (_viewMode is WorkspaceViewMode.Map or WorkspaceViewMode.Catalog or WorkspaceViewMode.Library)
             _returnMode = _viewMode;
         DetailBackButton.Content = _returnMode switch
@@ -158,9 +169,8 @@ public partial class MainWindow
             WorkspaceViewMode.Library => "← Library",
             _ => "← Map"
         };
-        await SwitchMeetingAsync(meeting, reload: true);
         SetWorkspaceView(WorkspaceViewMode.MeetingDetail);
-        RenderMeetingBrain(meeting);
+        RenderMeetingBrain(_selectedMeeting);
     }
 
     private void OpenRecordingPrepView()
@@ -291,7 +301,8 @@ public partial class MainWindow
         var query = SearchTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(query) || _board is null)
         {
-            SetWorkspaceView(_viewMode);
+            if (_viewMode is WorkspaceViewMode.Map or WorkspaceViewMode.Catalog)
+                SetWorkspaceView(_viewMode);
             return;
         }
 

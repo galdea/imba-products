@@ -59,7 +59,8 @@ public sealed record AtlasBoardSnapshot(
     IReadOnlyList<string> Areas,
     IReadOnlyList<MeetingRecord> Meetings,
     int UnfiledCount,
-    int AttentionCount);
+    int AttentionCount,
+    int ReviewCount);
 
 public sealed record AtlasSearchHit(string Kind, string Id, string Title, string Subtitle, DateTimeOffset? DateUtc);
 
@@ -212,8 +213,16 @@ public static class AtlasLogic
         return edges;
     }
 
-    public static double DefaultAngle(int index, int count) =>
-        -Math.PI / 2.0 + (index + 0.5) * 2.0 * Math.PI / Math.Max(count, 1);
+    public static double DefaultAngle(int index, int count, int ringIndex = 0)
+    {
+        var stagger = ringIndex switch
+        {
+            0 => -0.35,
+            1 => 0.42,
+            _ => -0.82
+        };
+        return -Math.PI / 2.0 + stagger + (index + 0.5) * 2.0 * Math.PI / Math.Max(count, 1);
+    }
 
     public static double NodeRadius(double weight) =>
         15.0 + Math.Min(11.0, Math.Sqrt(Math.Max(0.0, weight)) * 2.4);
@@ -246,15 +255,20 @@ public static class AtlasLogic
         var meetingsByProject = new Dictionary<string, List<MeetingRecord>>(StringComparer.Ordinal);
         var unfiledCount = 0;
         var attentionCount = 0;
+        var reviewIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var m in meetings)
         {
             if (m.Status is "recording-error" or "transcription-error")
+            {
                 attentionCount++;
+                reviewIds.Add(m.Id);
+            }
 
             if (string.IsNullOrWhiteSpace(m.ProjectId))
             {
                 unfiledCount++;
+                reviewIds.Add(m.Id);
                 continue;
             }
             if (!meetingsByProject.TryGetValue(m.ProjectId, out var list))
@@ -319,7 +333,7 @@ public static class AtlasLogic
         var projectIdSet = new HashSet<string>(projects.Select(p => p.Id), StringComparer.Ordinal);
         var edges = BuildEdges(projectIdSet, mentions, data.ConfirmedConnections, data.DismissedConnections, spanish);
 
-        return new AtlasBoardSnapshot(summaries, edges, data.Areas.ToArray(), meetings, unfiledCount, attentionCount);
+        return new AtlasBoardSnapshot(summaries, edges, data.Areas.ToArray(), meetings, unfiledCount, attentionCount, reviewIds.Count);
     }
 
     public static AtlasSearchResults SearchAll(LibraryStore library, AtlasBoardSnapshot board, string query)
@@ -340,9 +354,10 @@ public static class AtlasLogic
                 || Normalize(p.Area).Contains(needle, StringComparison.Ordinal)
                 || Normalize(p.Phrase).Contains(needle, StringComparison.Ordinal))
             {
+                var meetingWord = p.MeetingsCount == 1 ? "1 meeting" : $"{p.MeetingsCount} meetings";
                 var sub = string.IsNullOrWhiteSpace(p.Area)
-                    ? $"{p.MeetingsCount} meetings"
-                    : $"{p.Area} · {p.MeetingsCount} meetings";
+                    ? meetingWord
+                    : $"{p.Area} · {meetingWord}";
                 projectHits.Add(new AtlasSearchHit("project", p.Id, p.Name, sub, p.LastActivityUtc));
             }
         }
@@ -410,7 +425,7 @@ public sealed class AtlasStore
                 try
                 {
                     var parsed = JsonSerializer.Deserialize<AtlasData>(File.ReadAllText(candidate, Encoding.UTF8), Json);
-                    if (parsed is not null) return parsed;
+                    if (parsed is not null) return NormalizeData(parsed);
                 }
                 catch (JsonException) { }
             }
@@ -418,16 +433,45 @@ public sealed class AtlasStore
         }
     }
 
+    private static AtlasData NormalizeData(AtlasData raw)
+    {
+        var projects = new Dictionary<string, AtlasProjectMeta>(StringComparer.Ordinal);
+        if (raw.Projects is not null)
+        {
+            foreach (var (key, meta) in raw.Projects)
+            {
+                if (string.IsNullOrWhiteSpace(key) || meta is null) continue;
+                projects[key] = meta with { Repositories = meta.Repositories?.Where(r => !string.IsNullOrWhiteSpace(r)).ToList() ?? [] };
+            }
+        }
+        return new AtlasData
+        {
+            Areas = raw.Areas?.Where(a => !string.IsNullOrWhiteSpace(a)).Distinct(StringComparer.Ordinal).ToList() ?? [],
+            Projects = projects,
+            ConfirmedConnections = raw.ConfirmedConnections?.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).ToList() ?? [],
+            DismissedConnections = raw.DismissedConnections?.Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.Ordinal).ToList() ?? []
+        };
+    }
+
+    private bool IsValidJsonFile(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try { return JsonSerializer.Deserialize<AtlasData>(File.ReadAllText(path, Encoding.UTF8), Json) is not null; }
+        catch (JsonException) { return false; }
+    }
+
     public void Save(AtlasData data)
     {
         lock (_gate)
         {
-            var json = JsonSerializer.Serialize(data, Json);
+            var normalized = NormalizeData(data);
+            var json = JsonSerializer.Serialize(normalized, Json);
             var temp = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 File.WriteAllText(temp, json, Encoding.UTF8);
-                if (File.Exists(_filePath))
+                // Preserve last known-good backup: never rotate a corrupt primary over a valid .bak.
+                if (IsValidJsonFile(_filePath))
                     File.Copy(_filePath, _filePath + ".bak", overwrite: true);
                 File.Move(temp, _filePath, overwrite: true);
             }
@@ -572,11 +616,11 @@ public static class ImbaBrainSynthesizer
 
         var scope = string.IsNullOrWhiteSpace(projectName) ? meeting.Title : $"{meeting.Title} · {projectName}";
         var status = signedIn
-            ? $"Pilot session active ({accountEmail ?? "Imba account"}) · Imba Brain uses app credits under your session."
-            : "Local offline preview · Sign in under Account to use Imba Brain with your pilot session credits.";
-        var footnote = "No API keys are stored in the Windows client. Private notes stay local unless you explicitly share a context excerpt.";
+            ? $"Local synthesis · Signed in as {accountEmail ?? "Imba account"}. Cloud Imba Brain uses pilot credits when requested."
+            : "Local offline synthesis · Sign in under Account to enable cloud Imba Brain with pilot session credits.";
+        var footnote = "This summary is generated locally from your meeting notes and transcript. No API keys are stored in the Windows client, and nothing is uploaded automatically.";
 
-        return new ImbaBrainBrief(scope, status, signedIn, keyPoints, decisions, nextSteps, footnote);
+        return new ImbaBrainBrief(scope, status, false, keyPoints, decisions, nextSteps, footnote);
     }
 
     public static ImbaBrainBrief SynthesizeProject(
@@ -603,11 +647,11 @@ public static class ImbaBrainSynthesizer
             .ToArray();
 
         var status = signedIn
-            ? $"Pilot session active ({accountEmail ?? "Imba account"}) · {project.MeetingsCount} meetings indexed in this project."
-            : $"Local project context ({project.MeetingsCount} meetings) · Sign in under Account to run Imba Brain cloud synthesis with app credits.";
-        var footnote = "Imba Brain keeps meetings isolated per account and project. Nothing is uploaded automatically.";
+            ? $"Local project synthesis ({project.MeetingsCount} {(project.MeetingsCount == 1 ? "meeting" : "meetings")}) · Signed in as {accountEmail ?? "Imba account"}."
+            : $"Local project synthesis ({project.MeetingsCount} {(project.MeetingsCount == 1 ? "meeting" : "meetings")}) · Sign in under Account for cloud Imba Brain.";
+        var footnote = "Generated locally from files in this Windows profile. Private notes stay local unless you explicitly share a context excerpt.";
 
-        return new ImbaBrainBrief(project.Name, status, signedIn, keyPoints, decisions, nextSteps, footnote);
+        return new ImbaBrainBrief(project.Name, status, false, keyPoints, decisions, nextSteps, footnote);
     }
 
     private static IEnumerable<string> ExtractLines(string? text)

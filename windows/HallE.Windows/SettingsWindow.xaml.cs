@@ -101,8 +101,15 @@ public partial class SettingsWindow : Window
         try
         {
             var updated = BuildSettingsFromControls();
-            await Task.Run(() => _library.SaveSettings(updated));
-            _settings = updated;
+            _settings = await Task.Run(() => _library.UpdateSettings(current => current with
+            {
+                Language = updated.Language,
+                Provider = updated.Provider,
+                DeepgramConsent = updated.DeepgramConsent,
+                SpeechmaticsConsent = updated.SpeechmaticsConsent,
+                SpeechmaticsRegion = updated.SpeechmaticsRegion,
+                SpeechmaticsTrainingDisabled = updated.SpeechmaticsTrainingDisabled
+            }));
             DialogResult = true;
         }
         catch (Exception ex)

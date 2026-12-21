@@ -75,5 +75,25 @@ internal static class AtlasEngineChecks
             m1, alpha.Name, library.GetNotes(m1.Id), library.GetTranscript(m1.Id), signedIn: false, accountEmail: null);
         check(brain.Decisions.Count == 1 && brain.NextSteps.Count == 1 && !brain.CloudCreditsReady,
             "Imba Brain synthesizes local decisions and next steps while reporting offline session state");
+
+        // Regression tests for Astra audit findings:
+        check(board.ReviewCount == 1, "Atlas ReviewCount deduplicates unfiled meetings that also need attention");
+        check(Math.Abs(AtlasLogic.DefaultAngle(0, 2, 0) - AtlasLogic.DefaultAngle(0, 2, 1)) > 0.2,
+            "Atlas staggers ring starting angles so 2-project rings do not align horizontally");
+
+        var recoveryRoot = Path.Combine(root, "atlas-recovery-checks");
+        var recoveryStore = new AtlasStore(recoveryRoot);
+        recoveryStore.AddArea("KnownGood");
+        recoveryStore.AddArea("SecondSave");
+        File.WriteAllText(Path.Combine(recoveryRoot, "atlas.json"), "{corrupt");
+        check(recoveryStore.Load().Areas.Contains("KnownGood"), "Atlas recovers from corrupt primary via .bak");
+        recoveryStore.AddArea("RecoveredEdit");
+        check(!File.ReadAllText(Path.Combine(recoveryRoot, "atlas.json.bak")).Contains("{corrupt"),
+            "Saving after corrupt primary recovery does not overwrite valid .bak with corrupt primary");
+
+        File.WriteAllText(Path.Combine(recoveryRoot, "atlas.json"), "{\"Areas\":null,\"Projects\":null,\"ConfirmedConnections\":null,\"DismissedConnections\":null}");
+        var nullSafe = recoveryStore.Load();
+        check(nullSafe.Areas is not null && nullSafe.Projects is not null,
+            "Malformed null collections in atlas.json normalize safely without NullReferenceException");
     }
 }

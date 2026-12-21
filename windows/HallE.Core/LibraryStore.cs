@@ -201,6 +201,17 @@ public sealed class LibraryStore
         lock (gate) WriteJson(Path.Combine(RootPath, "settings.json"), settings);
     }
 
+    public AppSettings UpdateSettings(Func<AppSettings, AppSettings> update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        lock (gate)
+        {
+            var next = update(LoadSettings());
+            SaveSettings(next);
+            return next;
+        }
+    }
+
     private string ReadText(string id, string filename)
     {
         lock (gate)
